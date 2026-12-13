@@ -2789,56 +2789,18 @@
             }).join('');
         }
 
-        function addNewQuestion(event) {
-            event.preventDefault();
-            const qText = document.getElementById('new-q-text').value.trim();
-            const opts = captureChoiceValues().map(o => o.trim()).filter(Boolean);
-
-            if (!qText || opts.length < 2) return;
-
-            const newQuestion = {
-                id: `survey-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                question: qText,
-                options: opts
-            };
-            questions.push(newQuestion);
-            saveQuestions(false);
-            if (window.cloudSync && window.cloudSync.enabled) {
-                window.cloudSync.saveQuestion(newQuestion).catch(() => {});
-            }
-            renderAdminQuestionsList();
-            renderSurveyStatistics();
-
-            document.getElementById('new-q-text').value = '';
-            draftChoiceCount = 4;
-            renderChoiceInputs(['', '', '', '']);
-        }
-
-        function deleteQuestion(idx) {
-            if (questions.length <= 1) return;
-            const [removed] = questions.splice(idx, 1);
-            saveQuestions(false);
-            if (removed && window.cloudSync && window.cloudSync.enabled) {
-                window.cloudSync.deleteQuestion(removed.id).catch(() => {});
-            }
-            renderAdminQuestionsList();
-            renderSurveyStatistics();
-        }
-
-        function resetDefaultQuestions() {
-            const previousIds = questions.map(q => q.id);
-            questions = getDefaultQuestionsForLang();
-            selectedGraphQuestionId = questions[0]?.id || null;
-            saveQuestions(true, previousIds);
-            renderAdminQuestionsList();
-            renderSurveyStatistics();
-        }
-
-        // Export survey statistics & respondents with conclusions to Excel (.xls)
+        // Export survey statistics & respondents with conclusions and per-question choices to Excel (.xls)
         function exportResultsExcel() {
             if (participants.length === 0 && questions.length === 0) return;
 
             const stats = computeSurveyStats();
+            const localizedQuestions = questions.map((q, idx) => ({
+                index: idx + 1,
+                raw: q,
+                loc: getLocalizedQuestion(q)
+            }));
+            const totalCols = Math.max(5, 5 + localizedQuestions.length);
+
             const statsRowsHtml = stats.questionBreakdowns.map((item, qIdx) => {
                 const locQ = getLocalizedQuestion(item.question);
                 const optionLines = locQ.options.map((optText, oIdx) => {
@@ -2857,6 +2819,12 @@
                 `;
             }).join('');
 
+            const questionHeadersHtml = localizedQuestions.map(item => `
+                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:left;min-width:180px;">
+                    Q${item.index}. ${escapeHtml(item.loc.question)}
+                </th>
+            `).join('');
+
             const respondentRowsHtml = participants.map((p, idx) => {
                 const answeredCount = Object.keys(p.responses || {}).length;
                 const statusText = p.completed ? 'Completed' : 'In progress';
@@ -2865,13 +2833,26 @@
                     ? 'Hidden (Privacy Mode)'
                     : (p.conclusion && p.conclusion.trim() ? p.conclusion.trim() : '—');
 
+                const perQuestionCellsHtml = localizedQuestions.map(item => {
+                    if (appSettings.privacyMode) {
+                        return `<td style="padding:8px 10px;border:1px solid #cbd5e1;color:#64748b;font-style:italic;">Hidden</td>`;
+                    }
+                    const chosenIdx = p.responses ? p.responses[item.raw.id] : undefined;
+                    if (typeof chosenIdx === 'number' && chosenIdx >= 0 && chosenIdx < item.loc.options.length) {
+                        const chosenLabel = `${chosenIdx + 1}. ${item.loc.options[chosenIdx]}`;
+                        return `<td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;">${escapeHtml(chosenLabel)}</td>`;
+                    }
+                    return `<td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;color:#94a3b8;">—</td>`;
+                }).join('');
+
                 return `
                     <tr style="background-color:${rowBg};">
-                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">${idx + 1}</td>
-                        <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(p.name)}</td>
-                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">${statusText} (${answeredCount}/${questions.length})</td>
-                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">${p.durationSec || 0}s</td>
-                        <td style="padding:8px 10px;border:1px solid #cbd5e1;">${escapeHtml(conclusionText)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${idx + 1}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:600;vertical-align:top;">${escapeHtml(p.name)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${statusText} (${answeredCount}/${questions.length})</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${p.durationSec || 0}s</td>
+                        ${perQuestionCellsHtml}
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;">${escapeHtml(conclusionText)}</td>
                     </tr>
                 `;
             }).join('');
@@ -2886,8 +2867,8 @@
                 <body style="font-family:Calibri,Arial,sans-serif;color:#0f172a;">
                     <table style="border-collapse:collapse;width:100%;margin-bottom:14px;">
                         <tr>
-                            <td colspan="5" style="font-size:18px;font-weight:bold;padding:10px 6px;color:#1e1b4b;">
-                                ${escapeHtml(appSettings.quizTitle || 'Class Presentation Survey')} — Statistics & Conclusions
+                            <td colspan="${totalCols}" style="font-size:18px;font-weight:bold;padding:10px 6px;color:#1e1b4b;">
+                                ${escapeHtml(appSettings.quizTitle || 'Class Presentation Survey')} — Statistics &amp; Individual Responses
                             </td>
                         </tr>
                         <tr>
@@ -2903,7 +2884,7 @@
                                 <th style="padding:9px 10px;border:1px solid #312e81;text-align:center;">#</th>
                                 <th style="padding:9px 10px;border:1px solid #312e81;text-align:left;">Survey Question</th>
                                 <th style="padding:9px 10px;border:1px solid #312e81;text-align:center;">Votes</th>
-                                <th colspan="2" style="padding:9px 10px;border:1px solid #312e81;text-align:left;">Choice Breakdown (Count & %)</th>
+                                <th colspan="2" style="padding:9px 10px;border:1px solid #312e81;text-align:left;">Choice Breakdown (Count &amp; %)</th>
                             </tr>
                         </thead>
                         <tbody>${statsRowsHtml}</tbody>
@@ -2916,7 +2897,8 @@
                                 <th style="padding:9px 10px;border:1px solid #0f172a;text-align:left;">Respondent Name</th>
                                 <th style="padding:9px 10px;border:1px solid #0f172a;text-align:center;">Status</th>
                                 <th style="padding:9px 10px;border:1px solid #0f172a;text-align:center;">Time</th>
-                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:left;">Conclusion</th>
+                                ${questionHeadersHtml}
+                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:left;min-width:240px;">Conclusion</th>
                             </tr>
                         </thead>
                         <tbody>${respondentRowsHtml}</tbody>
@@ -2940,27 +2922,45 @@
             URL.revokeObjectURL(url);
         }
 
-        // Export respondents & conclusions to CSV
+        // Export respondents, per-question choices & conclusions to CSV
         function exportResultsCSV() {
             if (participants.length === 0) return;
+            const localizedQuestions = questions.map((q, idx) => ({
+                index: idx + 1,
+                raw: q,
+                loc: getLocalizedQuestion(q)
+            }));
+            const questionHeaders = localizedQuestions.map(
+                item => `"Q${item.index}. ${item.loc.question.replace(/"/g, '""')}"`
+            );
             const rows = [
-                ['Name', 'Status', 'Responses', 'Time (sec)', 'Conclusion'],
+                ['Name', 'Status', 'Responses', 'Time (sec)', ...questionHeaders, 'Conclusion'],
                 ...participants.map(p => {
                     const count = Object.keys(p.responses || {}).length;
                     const conclusionText = appSettings.privacyMode
                         ? 'Hidden (Privacy Mode)'
                         : (p.conclusion || '');
+                    const questionCells = localizedQuestions.map(item => {
+                        if (appSettings.privacyMode) return '"Hidden"';
+                        const chosenIdx = p.responses ? p.responses[item.raw.id] : undefined;
+                        if (typeof chosenIdx === 'number' && chosenIdx >= 0 && chosenIdx < item.loc.options.length) {
+                            const label = `${chosenIdx + 1}. ${item.loc.options[chosenIdx]}`;
+                            return `"${label.replace(/"/g, '""')}"`;
+                        }
+                        return '""';
+                    });
                     return [
                         `"${p.name.replace(/"/g, '""')}"`,
                         p.completed ? 'Completed' : 'In progress',
                         `${count}/${questions.length}`,
                         p.durationSec || 0,
+                        ...questionCells,
                         `"${conclusionText.replace(/"/g, '""')}"`
                     ];
                 })
             ];
             const csvContent = rows.map(r => r.join(',')).join('\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const blob = new Blob(['\ufeff', csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;

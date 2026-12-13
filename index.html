@@ -639,19 +639,19 @@
 
                         <div class="space-y-2 pt-3 border-t border-slate-200/80">
                             <div class="flex items-center justify-between gap-2">
-                                <label for="setting-firebase-config" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
-                                    Firebase Cloud Config (JSON)
+                                <label for="setting-firebase-config" id="setting-firebase-label" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                                    Cloud Sync Connection
                                 </label>
-                                <button type="button" onclick="clearSavedFirebaseConfig()"
+                                <button type="button" id="clear-firebase-btn" onclick="clearSavedFirebaseConfig()"
                                     class="text-xs font-semibold text-slate-400 hover:text-rose-600 cursor-pointer">
-                                    Clear Config
+                                    Reset Cloud
                                 </button>
                             </div>
-                            <textarea id="setting-firebase-config" rows="3"
-                                placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'
+                            <textarea id="setting-firebase-config" rows="2"
+                                placeholder='Optional custom Firebase JSON...'
                                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-600 focus:outline-none"></textarea>
-                            <p class="text-[11px] text-slate-500">
-                                Paste your Firebase project config to turn the status badge green (Live Cloud Sync) across devices.
+                            <p id="setting-firebase-desc" class="text-[11px] text-slate-500">
+                                Leave blank to use the built-in shared classroom database, or paste custom Firebase JSON if needed.
                             </p>
                         </div>
 
@@ -1361,6 +1361,10 @@
                 settingPrivacyDesc: 'Hide individual respondent choices & conclusions on screen.',
                 settingPinLabel: 'Change Admin PIN',
                 settingPinDesc: 'Set a custom PIN (at least 4 digits).',
+                settingFirebaseLabel: 'Cloud Sync Connection',
+                clearFirebaseBtn: 'Reset Cloud',
+                settingFirebasePlaceholder: 'Optional custom Firebase JSON...',
+                settingFirebaseDesc: 'Leave blank to use the built-in shared classroom database, or paste custom Firebase JSON if needed.',
                 savedMsg: 'Saved!',
                 saveSettingsBtn: 'Save Settings',
                 modalCancel: 'Cancel',
@@ -1460,6 +1464,10 @@
                 settingPrivacyDesc: 'Masquer les choix individuels et conclusions à l’écran.',
                 settingPinLabel: 'Modifier le code PIN Admin',
                 settingPinDesc: 'Choisissez un code PIN (au moins 4 chiffres).',
+                settingFirebaseLabel: 'Connexion Cloud',
+                clearFirebaseBtn: 'Réinitialiser',
+                settingFirebasePlaceholder: 'JSON Firebase personnalisé (optionnel)...',
+                settingFirebaseDesc: 'Laissez vide pour utiliser la base partagée intégrée, ou collez une configuration JSON personnalisée.',
                 savedMsg: 'Enregistré !',
                 saveSettingsBtn: 'Enregistrer les paramètres',
                 modalCancel: 'Annuler',
@@ -1559,6 +1567,10 @@
                 settingPrivacyDesc: 'إخفاء اختيارات المشاركين الفردية واستنتاجاتهم على الشاشة.',
                 settingPinLabel: 'تغيير رمز PIN للمشرف',
                 settingPinDesc: 'تعيين رمز PIN مخصص (4 أرقام على الأقل).',
+                settingFirebaseLabel: 'الاتصال السحابي (Cloud)',
+                clearFirebaseBtn: 'إعادة ضبط',
+                settingFirebasePlaceholder: 'ملف JSON مخصص لـ Firebase (اختياري)...',
+                settingFirebaseDesc: 'اتركه فارغاً لاستخدام قاعدة البيانات المشتركة المدمجة، أو الصق إعدادات JSON خاصة بك.',
                 savedMsg: 'تم الحفظ!',
                 saveSettingsBtn: 'حفظ الإعدادات',
                 modalCancel: 'إلغاء',
@@ -1805,6 +1817,11 @@
             document.getElementById('setting-privacy-desc').textContent = dict.settingPrivacyDesc;
             document.getElementById('setting-pin-label').textContent = dict.settingPinLabel;
             document.getElementById('setting-pin-desc').textContent = dict.settingPinDesc;
+            document.getElementById('setting-firebase-label').textContent = dict.settingFirebaseLabel;
+            document.getElementById('clear-firebase-btn').textContent = dict.clearFirebaseBtn;
+            const cfgBox = document.getElementById('setting-firebase-config');
+            if (cfgBox) cfgBox.placeholder = dict.settingFirebasePlaceholder;
+            document.getElementById('setting-firebase-desc').textContent = dict.settingFirebaseDesc;
             document.getElementById('settings-saved-msg').textContent = dict.savedMsg;
             document.getElementById('save-settings-btn').textContent = dict.saveSettingsBtn;
 
@@ -2071,9 +2088,7 @@
             );
 
             if (validRemote.length === 0) {
-                if (questions.length === 0) {
-                    questions = getDefaultQuestionsForLang();
-                }
+                questions = getDefaultQuestionsForLang();
                 try {
                     localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
                 } catch (err) {
@@ -2081,6 +2096,10 @@
                 }
                 updateQuestionCountDisplays();
                 handleNameInput();
+                if (isAdminUnlocked) {
+                    renderAdminQuestionsList();
+                    renderSurveyStatistics();
+                }
                 if (window.cloudSync && window.cloudSync.enabled) {
                     window.cloudSync.syncQuestionsList(questions, []).catch(() => {});
                 }
@@ -3203,6 +3222,8 @@
             finalScoreSubtext.textContent = isCatchupSession
                 ? dict.recordedCatchup(sessionChoices.length)
                 : dict.recordedSummary(sessionChoices.length, sessionTimeSec);
+            finalScoreHeading.dir = 'auto';
+            finalScoreSubtext.dir = 'auto';
 
             const existingConclusion = participant && participant.conclusion ? participant.conclusion : '';
             studentConclusionInput.value = existingConclusion;

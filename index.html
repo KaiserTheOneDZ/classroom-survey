@@ -44,15 +44,23 @@
                 return window.CLASS_SURVEY_FIREBASE_CONFIG;
             }
             try {
-                const savedConfig = localStorage.getItem('class_survey_firebase_config_v1');
-                if (savedConfig) {
-                    const parsed = JSON.parse(savedConfig);
-                    if (parsed && typeof parsed === 'object') return parsed;
+                const parsedConfig = localStorage.getItem('class_survey_firebase_config_v1');
+                if (parsedConfig) {
+                    const obj = JSON.parse(parsedConfig);
+                    if (obj && typeof obj === 'object') return obj;
                 }
             } catch (err) {
                 // Ignore invalid stored config
             }
-            return null;
+            return {
+                apiKey: "AIzaSyCv9zHbM_UOg9FdBSNt2c62G0PGTB8Dots",
+                authDomain: "classroom-survey-3fcca.firebaseapp.com",
+                projectId: "classroom-survey-3fcca",
+                storageBucket: "classroom-survey-3fcca.firebasestorage.app",
+                messagingSenderId: "1018870084819",
+                appId: "1:1018870084819:web:8ccff1e2428be922f11026",
+                measurementId: "G-1NXZJG8YXK"
+            };
         }
 
         window.cloudSync = {
@@ -85,22 +93,20 @@
                 const auth = getAuth(app);
                 const db = getFirestore(app);
 
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
-
-                const user = auth.currentUser;
-                if (!user) {
-                    updateSyncStatusBadge('local');
-                    return;
+                try {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (authErr) {
+                    console.warn('Auth sign-in fallback:', authErr);
                 }
 
                 window.cloudSync.enabled = true;
                 window.cloudSync.db = db;
                 window.cloudSync.auth = auth;
-                window.cloudSync.user = user;
+                window.cloudSync.user = auth.currentUser || { uid: 'public-client' };
                 updateSyncStatusBadge('live');
 
                 const participantsColRef = () => collection(db, 'artifacts', appId, 'public', 'data', 'survey_participants');

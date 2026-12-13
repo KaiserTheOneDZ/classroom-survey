@@ -655,6 +655,17 @@
                             </p>
                         </div>
 
+                        <div class="p-3.5 rounded-xl bg-rose-50/80 border border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-0.5">
+                                <p id="reset-all-data-title" class="text-xs font-bold text-rose-900">Reset All Survey Data</p>
+                                <p id="reset-all-data-desc" class="text-[11px] text-rose-700">Wipe all respondents, votes, conclusions, and restore the 15 default questions.</p>
+                            </div>
+                            <button type="button" id="reset-all-data-btn" onclick="resetAllSurveyData()"
+                                class="py-2 px-3.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shrink-0">
+                                Reset All Data
+                            </button>
+                        </div>
+
                         <div class="flex items-center justify-between pt-3 border-t border-slate-200/80">
                             <span id="settings-saved-msg" class="text-xs font-semibold text-emerald-600 opacity-0 transition-opacity">Saved!</span>
                             <button type="submit" id="save-settings-btn"
@@ -1296,7 +1307,7 @@
         }
 
         const STORAGE_KEY = 'class_survey_participants_v1';
-        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v3_rec_ai';
+        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v4_rec_ai';
         const SETTINGS_STORAGE_KEY = 'class_survey_settings_v1';
 
         const TRANSLATIONS = {
@@ -1365,6 +1376,12 @@
                 clearFirebaseBtn: 'Reset Cloud',
                 settingFirebasePlaceholder: 'Optional custom Firebase JSON...',
                 settingFirebaseDesc: 'Leave blank to use the built-in shared classroom database, or paste custom Firebase JSON if needed.',
+                resetAllTitle: 'Reset All Survey Data',
+                resetAllDesc: 'Wipe all respondents, votes, conclusions, and restore the 15 default questions.',
+                resetAllBtn: 'Reset All Data',
+                confirmResetAllTitle: 'Reset All Survey Data?',
+                confirmResetAllMsg: 'This will wipe all respondents, poll votes, conclusions, and settings, and restore all 15 default questions.',
+                confirmResetAllAction: 'Reset Everything',
                 savedMsg: 'Saved!',
                 saveSettingsBtn: 'Save Settings',
                 modalCancel: 'Cancel',
@@ -1468,6 +1485,12 @@
                 clearFirebaseBtn: 'Réinitialiser',
                 settingFirebasePlaceholder: 'JSON Firebase personnalisé (optionnel)...',
                 settingFirebaseDesc: 'Laissez vide pour utiliser la base partagée intégrée, ou collez une configuration JSON personnalisée.',
+                resetAllTitle: 'Réinitialiser toutes les données',
+                resetAllDesc: 'Effacer tous les participants, votes, conclusions et restaurer les 15 questions par défaut.',
+                resetAllBtn: 'Tout réinitialiser',
+                confirmResetAllTitle: 'Réinitialiser toutes les données ?',
+                confirmResetAllMsg: 'Cela effacera tous les participants, votes, conclusions et paramètres, et restaurera les 15 questions par défaut.',
+                confirmResetAllAction: 'Tout réinitialiser',
                 savedMsg: 'Enregistré !',
                 saveSettingsBtn: 'Enregistrer les paramètres',
                 modalCancel: 'Annuler',
@@ -1571,6 +1594,12 @@
                 clearFirebaseBtn: 'إعادة ضبط',
                 settingFirebasePlaceholder: 'ملف JSON مخصص لـ Firebase (اختياري)...',
                 settingFirebaseDesc: 'اتركه فارغاً لاستخدام قاعدة البيانات المشتركة المدمجة، أو الصق إعدادات JSON خاصة بك.',
+                resetAllTitle: 'إعادة ضبط جميع البيانات',
+                resetAllDesc: 'حذف جميع المشاركين والأصوات والاستنتاجات واستعادة الأسئلة الـ 15 الافتراضية.',
+                resetAllBtn: 'إعادة ضبط الكل',
+                confirmResetAllTitle: 'إعادة ضبط جميع بيانات الاستطلاع؟',
+                confirmResetAllMsg: 'سيؤدي هذا إلى حذف جميع المشاركين والأصوات والاستنتاجات والإعدادات واستعادة الأسئلة الـ 15 الافتراضية.',
+                confirmResetAllAction: 'إعادة ضبط الكل',
                 savedMsg: 'تم الحفظ!',
                 saveSettingsBtn: 'حفظ الإعدادات',
                 modalCancel: 'إلغاء',
@@ -1822,6 +1851,9 @@
             const cfgBox = document.getElementById('setting-firebase-config');
             if (cfgBox) cfgBox.placeholder = dict.settingFirebasePlaceholder;
             document.getElementById('setting-firebase-desc').textContent = dict.settingFirebaseDesc;
+            document.getElementById('reset-all-data-title').textContent = dict.resetAllTitle;
+            document.getElementById('reset-all-data-desc').textContent = dict.resetAllDesc;
+            document.getElementById('reset-all-data-btn').textContent = dict.resetAllBtn;
             document.getElementById('settings-saved-msg').textContent = dict.savedMsg;
             document.getElementById('save-settings-btn').textContent = dict.saveSettingsBtn;
 
@@ -2042,6 +2074,7 @@
             }
             window.location.reload();
         }
+
         // Load questions from localStorage or fall back to localized sample questions
         function loadQuestions() {
             const fallbackQuestions = getDefaultQuestionsForLang();
@@ -2086,6 +2119,16 @@
             const validRemote = remoteList.filter(
                 q => q && typeof q.question === 'string' && q.question.trim().length > 0 && Array.isArray(q.options) && q.options.length >= 2
             );
+
+            // Protect against stale/incomplete remote question lists when we have a full 15-question set
+            const hasFullDefaultSet = questions.length >= RECRUITMENT_AI_QUESTIONS.length &&
+                RECRUITMENT_AI_QUESTIONS.every(dq => questions.some(q => q.id === dq.id));
+            if (hasFullDefaultSet && validRemote.length < RECRUITMENT_AI_QUESTIONS.length) {
+                if (window.cloudSync && window.cloudSync.enabled) {
+                    window.cloudSync.syncQuestionsList(questions, []).catch(() => {});
+                }
+                return;
+            }
 
             if (validRemote.length === 0) {
                 if (questions.length === 0) {
@@ -2590,6 +2633,62 @@
             );
         }
 
+        function resetAllSurveyData() {
+            const dict = t();
+            openConfirmModal(
+                dict.confirmResetAllTitle,
+                dict.confirmResetAllMsg,
+                dict.confirmResetAllAction,
+                () => {
+                    const prevParticipants = [...participants];
+                    const prevQuestionIds = questions.map(q => q.id);
+
+                    participants = [];
+                    currentParticipantId = null;
+                    currentStudentName = '';
+                    isCatchupSession = false;
+
+                    appSettings = {
+                        lang: appSettings.lang || 'en',
+                        quizTitle: (TRANSLATIONS[appSettings.lang] || TRANSLATIONS.en).defaultTitle,
+                        shuffleQuestions: true,
+                        privacyMode: false,
+                        adminPin: '1234',
+                        soundEnabled: appSettings.soundEnabled,
+                        darkTheme: appSettings.darkTheme
+                    };
+
+                    questions = getDefaultQuestionsForLang();
+                    selectedGraphQuestionId = questions[0]?.id || null;
+
+                    try {
+                        localStorage.removeItem(STORAGE_KEY);
+                        localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
+                        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(appSettings));
+                    } catch (err) {
+                        // Ignore storage errors
+                    }
+
+                    if (window.cloudSync && window.cloudSync.enabled) {
+                        window.cloudSync.clearAllParticipants(prevParticipants).catch(() => {});
+                        window.cloudSync.syncQuestionsList(questions, prevQuestionIds).catch(() => {});
+                        window.cloudSync.saveSettings(appSettings).catch(() => {});
+                    }
+
+                    applyLanguageUI();
+                    renderClassmatesList();
+                    renderAdminQuestionsList();
+                    renderSurveyStatistics();
+
+                    const savedMsg = document.getElementById('settings-saved-msg');
+                    if (savedMsg) {
+                        savedMsg.classList.remove('opacity-0');
+                        setTimeout(() => savedMsg.classList.add('opacity-0'), 1800);
+                    }
+                }
+            );
+        }
+
         function openConfirmModal(title, message, actionLabel, onConfirm) {
             confirmModalTitle.textContent = title;
             confirmModalMessage.textContent = message;
@@ -3036,52 +3135,6 @@
 
             startScreen.classList.add('hidden');
             adminScreen.classList.add('hidden');
-            quizComplete.classList.add('hidden');
-            quizHeader.classList.remove('hidden');
-            quizBody.classList.remove('hidden');
-
-            activeStudentNameText.textContent = currentStudentName;
-            renderQuestion();
-        }
-
-        function startSurveyForStudent(event) {
-            event.preventDefault();
-            const name = studentNameInput.value.trim().replace(/\s+/g, ' ');
-            if (!name || questions.length === 0 || isDuplicateName(name)) {
-                handleNameInput();
-                return;
-            }
-
-            currentStudentName = name;
-            currentParticipantId = Date.now().toString();
-            isCatchupSession = false;
-            currentQuestionIndex = 0;
-            selectedOptionIndex = null;
-            sessionChoices = [];
-            studentStartTime = Date.now();
-
-            activeSessionQuestions = JSON.parse(JSON.stringify(questions));
-            if (appSettings.shuffleQuestions) {
-                for (let i = activeSessionQuestions.length - 1; i > 0; i--) {
-                    const j = Math.floor(Math.random() * (i + 1));
-                    [activeSessionQuestions[i], activeSessionQuestions[j]] = [activeSessionQuestions[j], activeSessionQuestions[i]];
-                }
-            }
-
-            participants.push({
-                id: currentParticipantId,
-                name: currentStudentName,
-                responses: {},
-                answeredQuestionIds: [],
-                conclusion: '',
-                completed: false,
-                durationSec: 0
-            });
-            const createdParticipant = participants[participants.length - 1];
-            saveParticipants(createdParticipant);
-            playSoundEffect('select');
-
-            startScreen.classList.add('hidden');
             quizComplete.classList.add('hidden');
             quizHeader.classList.remove('hidden');
             quizBody.classList.remove('hidden');

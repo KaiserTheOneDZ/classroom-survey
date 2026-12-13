@@ -364,7 +364,7 @@
                         <span id="start-badge-text">Live Class Statistics</span>
                     </div>
                     <h1 id="start-heading" class="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                        Share your perspective
+                        Share your perspective with the class
                     </h1>
                     <p id="start-subheading" class="text-slate-500 text-sm sm:text-base">
                         Enter your name below to add your responses to our live presentation statistics.
@@ -408,7 +408,7 @@
                     </button>
                 </div>
                 <p id="start-question-count-hint" class="text-xs text-slate-400 pt-1">
-                    15 survey questions • No right or wrong answers
+                    3 survey questions • No right or wrong answers
                 </p>
             </form>
         </div>
@@ -472,7 +472,7 @@
                     </button>
                     <button type="button" id="tab-btn-questions" onclick="switchAdminTab('questions')"
                         class="py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 transition-all cursor-pointer">
-                        <span id="tab-label-questions">Questions</span> (<span id="admin-question-count">15</span>)
+                        <span id="tab-label-questions">Questions</span> (<span id="admin-question-count">3</span>)
                     </button>
                     <button type="button" id="tab-btn-settings" onclick="switchAdminTab('settings')"
                         class="py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 transition-all cursor-pointer">
@@ -639,19 +639,19 @@
 
                         <div class="space-y-2 pt-3 border-t border-slate-200/80">
                             <div class="flex items-center justify-between gap-2">
-                                <label for="setting-firebase-config" id="setting-firebase-label" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
-                                    Cloud Sync Connection
+                                <label for="setting-firebase-config" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                                    Firebase Cloud Config (JSON)
                                 </label>
-                                <button type="button" id="clear-firebase-btn" onclick="clearSavedFirebaseConfig()"
+                                <button type="button" onclick="clearSavedFirebaseConfig()"
                                     class="text-xs font-semibold text-slate-400 hover:text-rose-600 cursor-pointer">
-                                    Reset Cloud
+                                    Clear Config
                                 </button>
                             </div>
-                            <textarea id="setting-firebase-config" rows="2"
-                                placeholder='Optional custom Firebase JSON...'
+                            <textarea id="setting-firebase-config" rows="3"
+                                placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'
                                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-600 focus:outline-none"></textarea>
-                            <p id="setting-firebase-desc" class="text-[11px] text-slate-500">
-                                Leave blank to use the built-in shared classroom database, or paste custom Firebase JSON if needed.
+                            <p class="text-[11px] text-slate-500">
+                                Paste your Firebase project config to turn the status badge green (Live Cloud Sync) across devices.
                             </p>
                         </div>
 
@@ -671,7 +671,7 @@
         <div id="quiz-header" class="hidden bg-slate-50/90 border-b border-slate-200/80 px-6 sm:px-8 py-4 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <span id="question-counter" class="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-600">
-                    Question 1 of 15
+                    Question 1 of 3
                 </span>
                 <span id="active-student-badge" class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 bg-white px-3 py-1 rounded-full border border-slate-200">
                     <i class="fa-regular fa-user text-indigo-500 text-xs"></i>
@@ -680,7 +680,7 @@
             </div>
             <!-- Smooth Progress Bar -->
             <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                <div id="progress-bar-fill" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 7%"></div>
+                <div id="progress-bar-fill" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 33%"></div>
             </div>
         </div>
 
@@ -789,11 +789,11 @@
 
     <!-- Survey & Statistics Logic -->
     <script>
-        // 15-question survey on e-recruitment and AI in hiring
+        // Custom 15-question survey on traditional/e-recruitment and AI in hiring
         // Arabic (ar) is the source language; English (en) and French (fr) translations are provided by question id.
         const RECRUITMENT_AI_QUESTIONS = [
             {
-                id: 'rec-ai-v4-q-1',
+                id: 'rec-ai-v3-q-1',
                 question: "ما هي صفتك الحالية؟",
                 options: [
                     "طالب",
@@ -804,7 +804,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-2',
+                id: 'rec-ai-v3-q-2',
                 question: "هل سبق لك استخدام منصات إلكترونية للبحث عن عمل أو الترشح لمنصب؟",
                 options: [
                     "نعم",
@@ -812,7 +812,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-3',
+                id: 'rec-ai-v3-q-3',
                 question: "ما الطريقة التي تراها أكثر سهولة في تقديم طلبات التوظيف؟",
                 options: [
                     "إيداع ملف ورقي شخصيًا.",
@@ -822,7 +822,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-4',
+                id: 'rec-ai-v3-q-4',
                 question: "ما أهم ميزة للتوظيف الإلكتروني مقارنة بالتوظيف التقليدي؟",
                 options: [
                     "توفير الوقت والجهد.",
@@ -833,7 +833,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-5',
+                id: 'rec-ai-v3-q-5',
                 question: "هل ساهم التطور التكنولوجي في تحسين خدمات التوظيف؟",
                 options: [
                     "بدرجة كبيرة.",
@@ -843,7 +843,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-6',
+                id: 'rec-ai-v3-q-6',
                 question: "في أي مرحلة يمكن أن يكون الذكاء الاصطناعي أكثر فائدة؟",
                 options: [
                     "نشر عروض العمل.",
@@ -854,7 +854,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-7',
+                id: 'rec-ai-v3-q-7',
                 question: "كيف يمكن للذكاء الاصطناعي مساعدة مسؤولي التوظيف؟",
                 options: [
                     "تسريع عملية الانتقاء.",
@@ -865,7 +865,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-8',
+                id: 'rec-ai-v3-q-8',
                 question: "ما أهم فرصة يوفرها الذكاء الاصطناعي في التوظيف؟",
                 options: [
                     "السرعة في معالجة الطلبات.",
@@ -876,7 +876,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-9',
+                id: 'rec-ai-v3-q-9',
                 question: "هل يمكن للذكاء الاصطناعي تحقيق تكافؤ الفرص بين المترشحين؟",
                 options: [
                     "نعم، بدرجة كبيرة.",
@@ -886,7 +886,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-10',
+                id: 'rec-ai-v3-q-10',
                 question: "ما أكبر تحدٍّ يواجه استخدام الذكاء الاصطناعي في التوظيف؟",
                 options: [
                     "احتمال التحيز في اختيار المترشحين.",
@@ -897,7 +897,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-11',
+                id: 'rec-ai-v3-q-11',
                 question: "هل يمكن أن يؤدي الاعتماد على الذكاء الاصطناعي إلى رفض مترشحين مؤهلين؟",
                 options: [
                     "نعم.",
@@ -907,7 +907,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-12',
+                id: 'rec-ai-v3-q-12',
                 question: "ما النموذج الأفضل لخدمات التوظيف مستقبلًا؟",
                 options: [
                     "الاعتماد على الطرق التقليدية.",
@@ -917,7 +917,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-13',
+                id: 'rec-ai-v3-q-13',
                 question: "ما اقتراحك لتحسين استخدام الذكاء الاصطناعي في خدمات التوظيف؟",
                 options: [
                     "تعزيز الرقابة البشرية.",
@@ -928,7 +928,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-14',
+                id: 'rec-ai-v3-q-14',
                 question: "ما المرحلة التي كانت تمثل صعوبة أكبر في التوظيف التقليدي؟",
                 options: [
                     "إعداد وتجميع الوثائق الورقية.",
@@ -939,7 +939,7 @@
                 ]
             },
             {
-                id: 'rec-ai-v4-q-15',
+                id: 'rec-ai-v3-q-15',
                 question: "ما الذي لا يزال ينقص التوظيف الإلكتروني رغم تطوره؟",
                 options: [
                     "التواصل المباشر مع مسؤولي التوظيف.",
@@ -953,7 +953,7 @@
 
         // Translations for the 15 survey questions in English (en) and French (fr)
         const QUESTION_TRANSLATIONS = {
-            'rec-ai-v4-q-1': {
+            'rec-ai-v3-q-1': {
                 en: {
                     question: "What is your current status?",
                     options: [
@@ -975,7 +975,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-2': {
+            'rec-ai-v3-q-2': {
                 en: {
                     question: "Have you ever used online platforms to search for a job or apply for a position?",
                     options: ["Yes", "No"]
@@ -985,7 +985,7 @@
                     options: ["Oui", "Non"]
                 }
             },
-            'rec-ai-v4-q-3': {
+            'rec-ai-v3-q-3': {
                 en: {
                     question: "Which method do you find easiest for submitting job applications?",
                     options: [
@@ -1005,7 +1005,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-4': {
+            'rec-ai-v3-q-4': {
                 en: {
                     question: "What is the most important advantage of e-recruitment compared to traditional hiring?",
                     options: [
@@ -1027,7 +1027,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-5': {
+            'rec-ai-v3-q-5': {
                 en: {
                     question: "Has technological advancement contributed to improving recruitment services?",
                     options: [
@@ -1047,7 +1047,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-6': {
+            'rec-ai-v3-q-6': {
                 en: {
                     question: "At which stage can artificial intelligence be most useful?",
                     options: [
@@ -1069,7 +1069,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-7': {
+            'rec-ai-v3-q-7': {
                 en: {
                     question: "How can artificial intelligence help recruitment officers?",
                     options: [
@@ -1091,7 +1091,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-8': {
+            'rec-ai-v3-q-8': {
                 en: {
                     question: "What is the most important opportunity artificial intelligence provides in recruitment?",
                     options: [
@@ -1113,7 +1113,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-9': {
+            'rec-ai-v3-q-9': {
                 en: {
                     question: "Can artificial intelligence achieve equal opportunities among candidates?",
                     options: [
@@ -1133,7 +1133,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-10': {
+            'rec-ai-v3-q-10': {
                 en: {
                     question: "What is the biggest challenge facing the use of artificial intelligence in recruitment?",
                     options: [
@@ -1155,7 +1155,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-11': {
+            'rec-ai-v3-q-11': {
                 en: {
                     question: "Can relying on artificial intelligence lead to rejecting qualified candidates?",
                     options: [
@@ -1175,7 +1175,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-12': {
+            'rec-ai-v3-q-12': {
                 en: {
                     question: "What is the best model for future recruitment services?",
                     options: [
@@ -1195,7 +1195,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-13': {
+            'rec-ai-v3-q-13': {
                 en: {
                     question: "What is your suggestion to improve the use of artificial intelligence in recruitment services?",
                     options: [
@@ -1217,7 +1217,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-14': {
+            'rec-ai-v3-q-14': {
                 en: {
                     question: "Which stage represented the greatest difficulty in traditional recruitment?",
                     options: [
@@ -1239,7 +1239,7 @@
                     ]
                 }
             },
-            'rec-ai-v4-q-15': {
+            'rec-ai-v3-q-15': {
                 en: {
                     question: "What is still lacking in e-recruitment despite its development?",
                     options: [
@@ -1296,7 +1296,7 @@
         }
 
         const STORAGE_KEY = 'class_survey_participants_v1';
-        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v4_rec_ai';
+        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v3_rec_ai';
         const SETTINGS_STORAGE_KEY = 'class_survey_settings_v1';
 
         const TRANSLATIONS = {
@@ -1307,7 +1307,7 @@
                 dark: 'Dark',
                 light: 'Light',
                 startBadge: 'Live Class Statistics',
-                startHeading: 'Share your perspective',
+                startHeading: 'Share your perspective with the class',
                 startSubheading: 'Enter your name below to add your responses to our live presentation statistics.',
                 adminBtn: 'Admin',
                 nameLabel: 'Your Name',
@@ -1361,10 +1361,6 @@
                 settingPrivacyDesc: 'Hide individual respondent choices & conclusions on screen.',
                 settingPinLabel: 'Change Admin PIN',
                 settingPinDesc: 'Set a custom PIN (at least 4 digits).',
-                settingFirebaseLabel: 'Cloud Sync Connection',
-                clearFirebaseBtn: 'Reset Cloud',
-                settingFirebasePlaceholder: 'Optional custom Firebase JSON...',
-                settingFirebaseDesc: 'Leave blank to use the built-in shared classroom database, or paste custom Firebase JSON if needed.',
                 savedMsg: 'Saved!',
                 saveSettingsBtn: 'Save Settings',
                 modalCancel: 'Cancel',
@@ -1410,7 +1406,7 @@
                 dark: 'Sombre',
                 light: 'Clair',
                 startBadge: 'Statistiques en direct',
-                startHeading: 'Partagez votre point de vue',
+                startHeading: 'Partagez votre avis avec la classe',
                 startSubheading: 'Entrez votre nom ci-dessous pour ajouter vos réponses aux statistiques de présentation.',
                 adminBtn: 'Admin',
                 nameLabel: 'Votre nom',
@@ -1464,10 +1460,6 @@
                 settingPrivacyDesc: 'Masquer les choix individuels et conclusions à l’écran.',
                 settingPinLabel: 'Modifier le code PIN Admin',
                 settingPinDesc: 'Choisissez un code PIN (au moins 4 chiffres).',
-                settingFirebaseLabel: 'Connexion Cloud',
-                clearFirebaseBtn: 'Réinitialiser',
-                settingFirebasePlaceholder: 'JSON Firebase personnalisé (optionnel)...',
-                settingFirebaseDesc: 'Laissez vide pour utiliser la base partagée intégrée, ou collez une configuration JSON personnalisée.',
                 savedMsg: 'Enregistré !',
                 saveSettingsBtn: 'Enregistrer les paramètres',
                 modalCancel: 'Annuler',
@@ -1513,7 +1505,7 @@
                 dark: 'داكن',
                 light: 'فاتح',
                 startBadge: 'إحصائيات مباشرة',
-                startHeading: 'شارك وجهة نظرك',
+                startHeading: 'شارك رأيك مع زملائك في القسم',
                 startSubheading: 'أدخل اسمك أدناه لإضافة إجاباتك إلى إحصائيات العرض التقديمي.',
                 adminBtn: 'الإدارة',
                 nameLabel: 'الاسم الكامل',
@@ -1567,10 +1559,6 @@
                 settingPrivacyDesc: 'إخفاء اختيارات المشاركين الفردية واستنتاجاتهم على الشاشة.',
                 settingPinLabel: 'تغيير رمز PIN للمشرف',
                 settingPinDesc: 'تعيين رمز PIN مخصص (4 أرقام على الأقل).',
-                settingFirebaseLabel: 'الاتصال السحابي (Cloud)',
-                clearFirebaseBtn: 'إعادة ضبط',
-                settingFirebasePlaceholder: 'ملف JSON مخصص لـ Firebase (اختياري)...',
-                settingFirebaseDesc: 'اتركه فارغاً لاستخدام قاعدة البيانات المشتركة المدمجة، أو الصق إعدادات JSON خاصة بك.',
                 savedMsg: 'تم الحفظ!',
                 saveSettingsBtn: 'حفظ الإعدادات',
                 modalCancel: 'إلغاء',
@@ -1817,11 +1805,6 @@
             document.getElementById('setting-privacy-desc').textContent = dict.settingPrivacyDesc;
             document.getElementById('setting-pin-label').textContent = dict.settingPinLabel;
             document.getElementById('setting-pin-desc').textContent = dict.settingPinDesc;
-            document.getElementById('setting-firebase-label').textContent = dict.settingFirebaseLabel;
-            document.getElementById('clear-firebase-btn').textContent = dict.clearFirebaseBtn;
-            const cfgBox = document.getElementById('setting-firebase-config');
-            if (cfgBox) cfgBox.placeholder = dict.settingFirebasePlaceholder;
-            document.getElementById('setting-firebase-desc').textContent = dict.settingFirebaseDesc;
             document.getElementById('settings-saved-msg').textContent = dict.savedMsg;
             document.getElementById('save-settings-btn').textContent = dict.saveSettingsBtn;
 
@@ -2043,27 +2026,22 @@
             window.location.reload();
         }
 
-        // Load questions from localStorage or fall back to the 15 survey questions
+        // Load questions from localStorage or fall back to localized sample questions
         function loadQuestions() {
-            const fallbackQuestions = getDefaultQuestionsForLang();
             try {
                 const raw = localStorage.getItem(QUESTIONS_STORAGE_KEY);
                 const parsed = raw ? JSON.parse(raw) : null;
                 if (Array.isArray(parsed) && parsed.length > 0) {
-                    const sanitized = parsed
-                        .filter(q => q && typeof q.question === 'string' && q.question.trim().length > 0 && Array.isArray(q.options) && q.options.length >= 2)
-                        .map((q, idx) => ({
-                            id: q.id || `survey-q-${idx}-${Date.now()}`,
-                            question: q.question.trim(),
-                            options: q.options.map(o => String(o ?? '').trim()).filter(Boolean)
-                        }))
-                        .filter(q => q.options.length >= 2);
-                    questions = sanitized.length > 0 ? sanitized : fallbackQuestions;
+                    questions = parsed.map((q, idx) => ({
+                        id: q.id || `survey-q-${idx}-${Date.now()}`,
+                        question: q.question,
+                        options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['Choice 1', 'Choice 2']
+                    }));
                 } else {
-                    questions = fallbackQuestions;
+                    questions = getDefaultQuestionsForLang();
                 }
             } catch (err) {
-                questions = fallbackQuestions;
+                questions = getDefaultQuestionsForLang();
             }
             saveQuestions(false);
             updateQuestionCountDisplays();
@@ -2083,31 +2061,15 @@
 
         function mergeRemoteQuestions(remoteList) {
             if (!Array.isArray(remoteList)) return;
-            const validRemote = remoteList.filter(
-                q => q && typeof q.question === 'string' && q.question.trim().length > 0 && Array.isArray(q.options) && q.options.length >= 2
-            );
-
-            if (validRemote.length === 0) {
-                questions = getDefaultQuestionsForLang();
-                try {
-                    localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
-                } catch (err) {
-                    // Ignore storage errors
-                }
-                updateQuestionCountDisplays();
-                handleNameInput();
-                if (isAdminUnlocked) {
-                    renderAdminQuestionsList();
-                    renderSurveyStatistics();
-                }
-                if (window.cloudSync && window.cloudSync.enabled) {
+            if (remoteList.length === 0) {
+                if (questions.length > 0 && window.cloudSync && window.cloudSync.enabled) {
                     window.cloudSync.syncQuestionsList(questions, []).catch(() => {});
                 }
                 return;
             }
 
             const orderMap = new Map(RECRUITMENT_AI_QUESTIONS.map((q, idx) => [q.id, idx]));
-            const sortedRemote = [...validRemote].sort((a, b) => {
+            const sortedRemote = [...remoteList].sort((a, b) => {
                 const aDefault = orderMap.has(a.id);
                 const bDefault = orderMap.has(b.id);
                 if (aDefault && bDefault) return orderMap.get(a.id) - orderMap.get(b.id);
@@ -2118,13 +2080,9 @@
 
             questions = sortedRemote.map((q, idx) => ({
                 id: q.id || `survey-q-${idx}-${Date.now()}`,
-                question: q.question.trim(),
-                options: q.options.map(o => String(o ?? '').trim()).filter(Boolean)
-            })).filter(q => q.options.length >= 2);
-
-            if (questions.length === 0) {
-                questions = getDefaultQuestionsForLang();
-            }
+                question: q.question,
+                options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['Choice 1', 'Choice 2']
+            }));
 
             try {
                 localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
@@ -3222,8 +3180,6 @@
             finalScoreSubtext.textContent = isCatchupSession
                 ? dict.recordedCatchup(sessionChoices.length)
                 : dict.recordedSummary(sessionChoices.length, sessionTimeSec);
-            finalScoreHeading.dir = 'auto';
-            finalScoreSubtext.dir = 'auto';
 
             const existingConclusion = participant && participant.conclusion ? participant.conclusion : '';
             studentConclusionInput.value = existingConclusion;
@@ -3306,10 +3262,6 @@
             loadSettings();
             loadQuestions();
             loadParticipants();
-            if (!Array.isArray(questions) || questions.length === 0) {
-                questions = getDefaultQuestionsForLang();
-                saveQuestions(false);
-            }
             if (window.cloudSync && window.cloudSync.enabled && typeof window.onCloudSyncReady === 'function') {
                 window.onCloudSyncReady();
             }

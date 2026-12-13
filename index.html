@@ -15,16 +15,6 @@
     <!-- Tone.js for subtle synthesized UI sound effects (no external audio URLs) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     <!-- Firebase Modular SDK for shared cross-device survey storage -->
-    <script>
-  window.CLASS_SURVEY_FIREBASE_CONFIG = {
-    apiKey: "AIzaSyCv9zHbM_UOg9FdBSNt2c62G0PGTB8Dots",
-    authDomain: "classroom-survey-3fcca.firebaseapp.com",
-    projectId: "classroom-survey-3fcca",
-    storageBucket: "classroom-survey-3fcca.firebasestorage.app",
-    messagingSenderId: "1018870084819",
-    appId: "1:1018870084819:web:8ccff1e2428be922f11026"
-  };
-</script>
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -707,7 +697,7 @@
             <div class="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3 text-start">
                 <div class="flex items-center justify-between gap-2">
                     <label for="student-conclusion-input" id="conclusion-label" class="text-sm font-bold text-slate-800 leading-relaxed">
-                        نرجو منكم تقديم رأيكم الشخصي حول موضوع الذكاء الاصطناعي في خدمة التوظيف، من حيث مساهمته في تطوير عملية التوظيف مقارنة بالطرق التقليدية، والفرص التي يوفرها، والقيود التي تواجه استخدامه، وتأثيره على اختيار المترشحين. كما يمكنكم تقديم أي اقتراحات أو ملاحظات ترونها مهمة.
+                        ما رأيك الشخصي في اعتماد الذكاء الاصطناعي في خدمات التوظيف، وما هي اقتراحاتك لضمان تحقيق التوازن بين التطور التكنولوجي والحفاظ على الدور الإنساني في اختيار المترشحين؟
                     </label>
                     <span id="conclusion-saved-badge" class="hidden inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full shrink-0">
                         <i class="fa-solid fa-circle-check text-[11px]"></i>
@@ -766,611 +756,476 @@
 
     <!-- Survey & Statistics Logic -->
     <script>
-        // Custom 27-question survey on paper/electronic recruitment and AI in hiring
+        // Custom 15-question survey on traditional/e-recruitment and AI in hiring
         // Arabic (ar) is the source language; English (en) and French (fr) translations are provided by question id.
         const RECRUITMENT_AI_QUESTIONS = [
             {
-                id: 'rec-ai-q-1',
-                question: "هل سبق لك إيداع ملف ترشح ورقياً لدى مؤسسة من أجل الحصول على وظيفة؟",
+                id: 'rec-ai-v3-q-1',
+                question: "ما هي صفتك الحالية؟",
+                options: [
+                    "طالب",
+                    "موظف",
+                    "عامل",
+                    "مسؤول موارد بشرية أو توظيف",
+                    "أخرى"
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-2',
+                question: "هل سبق لك استخدام منصات إلكترونية للبحث عن عمل أو الترشح لمنصب؟",
                 options: [
                     "نعم",
                     "لا"
                 ]
             },
             {
-                id: 'rec-ai-q-2',
-                question: "هل سبق لك إرسال ملف ترشح إلكترونياً عبر البريد الإلكتروني أو منصات التوظيف؟",
+                id: 'rec-ai-v3-q-3',
+                question: "ما الطريقة التي تراها أكثر سهولة في تقديم طلبات التوظيف؟",
                 options: [
-                    "نعم",
-                    "لا"
-                ]
-            },
-            {
-                id: 'rec-ai-q-3',
-                question: "ما الطريقة التي تفضلها عند التقدم إلى وظيفة؟",
-                options: [
-                    "إيداع ملف ورقي مباشرة لدى المؤسسة.",
+                    "إيداع ملف ورقي شخصيًا.",
                     "إرسال الملف عبر البريد الإلكتروني.",
-                    "التسجيل عبر منصات التوظيف الإلكترونية."
+                    "التسجيل عبر منصات التوظيف الإلكترونية.",
+                    "لا فرق بين الطرق."
                 ]
             },
             {
-                id: 'rec-ai-q-4',
-                question: "هل ساهم التوظيف الإلكتروني في تسهيل عملية الترشح مقارنة بالطريقة التقليدية؟",
+                id: 'rec-ai-v3-q-4',
+                question: "ما أهم ميزة للتوظيف الإلكتروني مقارنة بالتوظيف التقليدي؟",
                 options: [
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لم يساهم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-5',
-                question: "هل أدى الانتقال من الملفات الورقية إلى الملفات الإلكترونية إلى تقليل الوقت والجهد؟",
-                options: [
-                    "نعم، بدرجة كبيرة",
-                    "نعم، إلى حد ما",
-                    "لا"
-                ]
-            },
-            {
-                id: 'rec-ai-q-6',
-                question: "هل ساهم التوظيف الإلكتروني في تسهيل وصول المترشحين إلى عروض العمل؟",
-                options: [
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لم يساهم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-7',
-                question: "في رأيك، ما أهم ميزة للتوظيف الإلكتروني مقارنة بالتوظيف التقليدي؟",
-                options: [
-                    "السرعة في إرسال ملفات الترشح.",
-                    "تقليل التكاليف والوثائق الورقية.",
+                    "توفير الوقت والجهد.",
+                    "تقليل التكاليف.",
                     "سهولة الوصول إلى عروض العمل.",
-                    "إمكانية الترشح لعدة وظائف دون التنقل.",
-                    "سهولة متابعة طلب التوظيف."
+                    "سرعة معالجة ملفات المترشحين.",
+                    "جميع ما سبق."
                 ]
             },
             {
-                id: 'rec-ai-q-8',
-                question: "هل تعلم أن بعض المؤسسات تستخدم الذكاء الاصطناعي في معالجة طلبات التوظيف؟",
+                id: 'rec-ai-v3-q-5',
+                question: "هل ساهم التطور التكنولوجي في تحسين خدمات التوظيف؟",
                 options: [
-                    "نعم",
-                    "لا",
-                    "سمعت بذلك فقط"
+                    "بدرجة كبيرة.",
+                    "بدرجة متوسطة.",
+                    "بدرجة ضعيفة.",
+                    "لم يساهم إطلاقًا"
                 ]
             },
             {
-                id: 'rec-ai-q-9',
-                question: "هل تعتقد أن الذكاء الاصطناعي يمثل مرحلة متقدمة في تطور التوظيف الإلكتروني؟",
+                id: 'rec-ai-v3-q-6',
+                question: "في أي مرحلة يمكن أن يكون الذكاء الاصطناعي أكثر فائدة؟",
                 options: [
-                    "نعم",
-                    "إلى حد ما",
-                    "لا",
-                    "لا أعلم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-10',
-                question: "إلى أي مدى يساهم الذكاء الاصطناعي في تسريع عملية فرز السير الذاتية؟",
-                options: [
-                    "بدرجة كبيرة جداً",
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لا يساهم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-11',
-                question: "هل يساعد الذكاء الاصطناعي في مطابقة مؤهلات المترشح مع متطلبات الوظيفة؟",
-                options: [
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لا يساعد"
-                ]
-            },
-            {
-                id: 'rec-ai-q-12',
-                question: "هل يساهم الذكاء الاصطناعي في تقليل الوقت والجهد المبذولين في دراسة ملفات الترشح؟",
-                options: [
-                    "نعم، بدرجة كبيرة",
-                    "نعم، إلى حد ما",
-                    "لا"
-                ]
-            },
-            {
-                id: 'rec-ai-q-13',
-                question: "ما المرحلة التي ترى أن الذكاء الاصطناعي يقدم فيها أكبر مساهمة؟",
-                options: [
+                    "نشر عروض العمل.",
                     "فرز السير الذاتية.",
-                    "تحليل الشهادات والخبرات.",
-                    "تقييم المهارات.",
-                    "ترتيب المترشحين.",
-                    "إجراء المقابلات الأولية."
+                    "تقييم مهارات المترشحين.",
+                    "إجراء المقابلات الأولية.",
+                    "جميع المراحل."
                 ]
             },
             {
-                id: 'rec-ai-q-14',
-                question: "ما أهم فائدة يقدمها الذكاء الاصطناعي للمؤسسات في مجال التوظيف؟",
+                id: 'rec-ai-v3-q-7',
+                question: "كيف يمكن للذكاء الاصطناعي مساعدة مسؤولي التوظيف؟",
                 options: [
-                    "ربح الوقت.",
-                    "تقليل تكاليف التوظيف.",
-                    "تسهيل معالجة ملفات الترشح.",
-                    "تحسين اختيار الكفاءات.",
-                    "تقليل الجهد الإداري."
+                    "تسريع عملية الانتقاء.",
+                    "تحديد المترشحين الأكثر توافقًا مع المنصب.",
+                    "تقليل الأخطاء البشرية.",
+                    "تسهيل إدارة ملفات الترشح.",
+                    "جميع ما سبق."
                 ]
             },
             {
-                id: 'rec-ai-q-15',
-                question: "هل يساهم الذكاء الاصطناعي في تحسين دقة اختيار المترشحين؟",
+                id: 'rec-ai-v3-q-8',
+                question: "ما أهم فرصة يوفرها الذكاء الاصطناعي في التوظيف؟",
                 options: [
-                    "بدرجة كبيرة جداً",
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لا يساهم"
+                    "السرعة في معالجة الطلبات.",
+                    "الدقة في تحليل السير الذاتية.",
+                    "تحسين جودة الاختيار.",
+                    "تخفيض تكاليف التوظيف.",
+                    "توسيع فرص الوصول إلى المترشحين."
                 ]
             },
             {
-                id: 'rec-ai-q-16',
-                question: "هل يساعد الذكاء الاصطناعي المترشحين في الوصول إلى الوظائف المناسبة لمؤهلاتهم؟",
+                id: 'rec-ai-v3-q-9',
+                question: "هل يمكن للذكاء الاصطناعي تحقيق تكافؤ الفرص بين المترشحين؟",
                 options: [
-                    "نعم، بدرجة كبيرة",
-                    "نعم، إلى حد ما",
-                    "لا"
+                    "نعم، بدرجة كبيرة.",
+                    "نعم، إلى حد ما.",
+                    "لا، لأنه قد يتضمن تحيزات.",
+                    "لا أستطيع التحديد."
                 ]
             },
             {
-                id: 'rec-ai-q-17',
-                question: "هل يساهم الذكاء الاصطناعي في تعزيز الموضوعية والشفافية في عملية الانتقاء؟",
+                id: 'rec-ai-v3-q-10',
+                question: "ما أكبر تحدٍّ يواجه استخدام الذكاء الاصطناعي في التوظيف؟",
                 options: [
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لا يساهم"
+                    "احتمال التحيز في اختيار المترشحين.",
+                    "غياب التقييم الإنساني.",
+                    "ضعف حماية البيانات الشخصية.",
+                    "ارتفاع تكاليف التكنولوجيا.",
+                    "نقص الخبرة في استخدامها."
                 ]
             },
             {
-                id: 'rec-ai-q-18',
-                question: "ما أبرز مشكلة قد تواجه استخدام الذكاء الاصطناعي في التوظيف؟",
+                id: 'rec-ai-v3-q-11',
+                question: "هل يمكن أن يؤدي الاعتماد على الذكاء الاصطناعي إلى رفض مترشحين مؤهلين؟",
                 options: [
-                    "استبعاد ملفات مؤهلة بسبب أخطاء تقنية.",
-                    "عدم القدرة على تقييم المهارات الحقيقية.",
-                    "التحيز والتمييز بين المترشحين.",
-                    "انتهاك خصوصية البيانات.",
-                    "غياب التقييم الإنساني."
+                    "نعم.",
+                    "لا.",
+                    "ممكن في بعض الحالات.",
+                    "لا أستطيع التحديد."
                 ]
             },
             {
-                id: 'rec-ai-q-19',
-                question: "هل يمكن أن يستبعد الذكاء الاصطناعي مترشحاً مؤهلاً بسبب عدم تطابق الكلمات الموجودة في سيرته الذاتية مع متطلبات الوظيفة؟",
+                id: 'rec-ai-v3-q-12',
+                question: "ما النموذج الأفضل لخدمات التوظيف مستقبلًا؟",
                 options: [
-                    "نعم",
-                    "ربما",
-                    "لا",
-                    "لا أعلم"
+                    "الاعتماد على الطرق التقليدية.",
+                    "الاعتماد على التكنولوجيا والذكاء الاصطناعي.",
+                    "الجمع بين التوظيف التقليدي والحديث.",
+                    "الاعتماد على الذكاء الاصطناعي مع الإشراف البشري."
                 ]
             },
             {
-                id: 'rec-ai-q-20',
-                question: "هل تعتقد أن الاعتماد على الذكاء الاصطناعي قد يقلل من تدخل العنصر البشري في التوظيف؟",
+                id: 'rec-ai-v3-q-13',
+                question: "ما اقتراحك لتحسين استخدام الذكاء الاصطناعي في خدمات التوظيف؟",
                 options: [
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لا يؤثر"
+                    "تعزيز الرقابة البشرية.",
+                    "حماية البيانات الشخصية للمترشحين.",
+                    "تطوير دقة أنظمة الذكاء الاصطناعي.",
+                    "ضمان المساواة والشفافية.",
+                    "تكوين مسؤولي الموارد البشرية على استخدامه."
                 ]
             },
             {
-                id: 'rec-ai-q-21',
-                question: "هل يشكل الحفاظ على سرية بيانات المترشحين تحدياً عند استخدام الذكاء الاصطناعي؟",
+                id: 'rec-ai-v3-q-14',
+                question: "ما المرحلة التي كانت تمثل صعوبة أكبر في التوظيف التقليدي؟",
                 options: [
-                    "نعم، بدرجة كبيرة",
-                    "نعم، إلى حد ما",
-                    "لا",
-                    "لا أعلم"
+                    "إعداد وتجميع الوثائق الورقية.",
+                    "التنقل لإيداع ملف الترشح.",
+                    "انتظار دراسة الملفات.",
+                    "صعوبة الوصول إلى عروض العمل.",
+                    "معرفة نتائج الانتقاء"
                 ]
             },
             {
-                id: 'rec-ai-q-22',
-                question: "هل يساهم الذكاء الاصطناعي في تحقيق تكافؤ الفرص بين المترشحين؟",
+                id: 'rec-ai-v3-q-15',
+                question: "ما الذي لا يزال ينقص التوظيف الإلكتروني رغم تطوره؟",
                 options: [
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لا يساهم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-23',
-                question: "هل يستطيع الذكاء الاصطناعي تقييم الكفاءة والخبرة المهنية للمترشح بدقة؟",
-                options: [
-                    "نعم",
-                    "إلى حد ما",
-                    "لا"
-                ]
-            },
-            {
-                id: 'rec-ai-q-24',
-                question: "هل يمكن أن يؤثر استخدام الذكاء الاصطناعي على ترتيب المترشحين حسب كفاءاتهم ومؤهلاتهم؟",
-                options: [
-                    "نعم، بدرجة كبيرة",
-                    "نعم، إلى حد ما",
-                    "لا",
-                    "لا أعلم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-25',
-                question: "من تفضل أن يتخذ القرار النهائي بشأن اختيار المترشح؟",
-                options: [
-                    "الذكاء الاصطناعي وحده.",
-                    "مسؤول التوظيف وحده.",
-                    "الذكاء الاصطناعي ومسؤول التوظيف معاً."
-                ]
-            },
-            {
-                id: 'rec-ai-q-26',
-                question: "في رأيك، إلى أي مدى ساهم الذكاء الاصطناعي في تحسين عملية التوظيف؟",
-                options: [
-                    "بدرجة كبيرة جداً",
-                    "بدرجة كبيرة",
-                    "بدرجة متوسطة",
-                    "بدرجة ضعيفة",
-                    "لم يساهم"
-                ]
-            },
-            {
-                id: 'rec-ai-q-27',
-                question: "هل تؤيد اعتماد المؤسسات على الذكاء الاصطناعي في عمليات التوظيف مستقبلاً؟",
-                options: [
-                    "أؤيد بشدة",
-                    "أؤيد",
-                    "محايد",
-                    "لا أؤيد"
+                    "التواصل المباشر مع مسؤولي التوظيف.",
+                    "الشفافية في دراسة الملفات.",
+                    "سهولة استخدام المنصات.",
+                    "سرعة الرد على المترشحين.",
+                    "ضمان حماية المعلومات الشخصية."
                 ]
             }
         ];
 
-        // Translations for the 27 survey questions in English (en) and French (fr)
+        // Translations for the 15 survey questions in English (en) and French (fr)
         const QUESTION_TRANSLATIONS = {
-            'rec-ai-q-1': {
+            'rec-ai-v3-q-1': {
                 en: {
-                    question: "Have you ever submitted a paper job application in person to an organization?",
-                    options: ["Yes", "No"]
-                },
-                fr: {
-                    question: "Avez-vous déjà déposé un dossier de candidature papier auprès d’un organisme pour un emploi ?",
-                    options: ["Oui", "Non"]
-                }
-            },
-            'rec-ai-q-2': {
-                en: {
-                    question: "Have you ever sent a job application electronically via email or job platforms?",
-                    options: ["Yes", "No"]
-                },
-                fr: {
-                    question: "Avez-vous déjà envoyé une candidature électronique par e-mail ou via des plateformes d’emploi ?",
-                    options: ["Oui", "Non"]
-                }
-            },
-            'rec-ai-q-3': {
-                en: {
-                    question: "Which method do you prefer when applying for a job?",
+                    question: "What is your current status?",
                     options: [
-                        "Submitting a paper file directly at the organization.",
+                        "Student",
+                        "Employee",
+                        "Worker",
+                        "HR or Recruitment Officer",
+                        "Other"
+                    ]
+                },
+                fr: {
+                    question: "Quel est votre statut actuel ?",
+                    options: [
+                        "Étudiant",
+                        "Employé",
+                        "Travailleur",
+                        "Responsable RH ou recrutement",
+                        "Autre"
+                    ]
+                }
+            },
+            'rec-ai-v3-q-2': {
+                en: {
+                    question: "Have you ever used online platforms to search for a job or apply for a position?",
+                    options: ["Yes", "No"]
+                },
+                fr: {
+                    question: "Avez-vous déjà utilisé des plateformes en ligne pour chercher un emploi ou postuler à un poste ?",
+                    options: ["Oui", "Non"]
+                }
+            },
+            'rec-ai-v3-q-3': {
+                en: {
+                    question: "Which method do you find easiest for submitting job applications?",
+                    options: [
+                        "Submitting a paper file in person.",
                         "Sending the application via email.",
-                        "Applying through online recruitment platforms."
+                        "Applying through online recruitment platforms.",
+                        "No difference between the methods."
                     ]
                 },
                 fr: {
-                    question: "Quelle méthode préférez-vous pour postuler à un emploi ?",
+                    question: "Quelle méthode trouvez-vous la plus simple pour soumettre une candidature ?",
                     options: [
-                        "Déposer un dossier papier directement auprès de l’organisme.",
+                        "Déposer un dossier papier en personne.",
                         "Envoyer le dossier par e-mail.",
-                        "S’inscrire sur des plateformes de recrutement en ligne."
+                        "S'inscrire sur des plateformes de recrutement en ligne.",
+                        "Aucune différence entre les méthodes."
                     ]
                 }
             },
-            'rec-ai-q-4': {
+            'rec-ai-v3-q-4': {
                 en: {
-                    question: "Has e-recruitment made the application process easier compared to traditional methods?",
-                    options: ["To a great extent", "To a moderate extent", "To a small extent", "Did not contribute"]
-                },
-                fr: {
-                    question: "Le recrutement électronique a-t-il facilité la candidature par rapport à la méthode traditionnelle ?",
-                    options: ["Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "N’a pas contribué"]
-                }
-            },
-            'rec-ai-q-5': {
-                en: {
-                    question: "Has moving from paper files to electronic files reduced time and effort?",
-                    options: ["Yes, to a great extent", "Yes, somewhat", "No"]
-                },
-                fr: {
-                    question: "Le passage des dossiers papier aux dossiers électroniques a-t-il réduit le temps et l’effort ?",
-                    options: ["Oui, dans une large mesure", "Oui, dans une certaine mesure", "Non"]
-                }
-            },
-            'rec-ai-q-6': {
-                en: {
-                    question: "Has e-recruitment made it easier for candidates to access job offers?",
-                    options: ["To a great extent", "To a moderate extent", "To a small extent", "Did not contribute"]
-                },
-                fr: {
-                    question: "Le recrutement électronique a-t-il facilité l’accès des candidats aux offres d’emploi ?",
-                    options: ["Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "N’a pas contribué"]
-                }
-            },
-            'rec-ai-q-7': {
-                en: {
-                    question: "In your opinion, what is the most important advantage of e-recruitment over traditional hiring?",
+                    question: "What is the most important advantage of e-recruitment compared to traditional hiring?",
                     options: [
-                        "Speed in submitting applications.",
-                        "Lower costs and less paperwork.",
-                        "Easier access to job offers.",
-                        "Ability to apply to multiple jobs without traveling.",
-                        "Easier tracking of application status."
+                        "Saving time and effort.",
+                        "Reducing costs.",
+                        "Easy access to job offers.",
+                        "Fast processing of candidate files.",
+                        "All of the above."
                     ]
                 },
                 fr: {
-                    question: "Selon vous, quel est le principal avantage du recrutement électronique par rapport au recrutement traditionnel ?",
+                    question: "Quel est le principal avantage du recrutement électronique par rapport au recrutement traditionnel ?",
                     options: [
-                        "Rapidité d’envoi des candidatures.",
-                        "Réduction des coûts et des documents papier.",
-                        "Accès plus facile aux offres d’emploi.",
-                        "Possibilité de postuler à plusieurs offres sans se déplacer.",
-                        "Suivi plus facile de la candidature."
+                        "Gain de temps et d'effort.",
+                        "Réduction des coûts.",
+                        "Accès facile aux offres d'emploi.",
+                        "Traitement rapide des dossiers des candidats.",
+                        "Toutes ces réponses."
                     ]
                 }
             },
-            'rec-ai-q-8': {
+            'rec-ai-v3-q-5': {
                 en: {
-                    question: "Do you know that some organizations use artificial intelligence to process job applications?",
-                    options: ["Yes", "No", "Only heard about it"]
-                },
-                fr: {
-                    question: "Savez-vous que certaines organisations utilisent l’intelligence artificielle pour traiter les candidatures ?",
-                    options: ["Oui", "Non", "J’en ai seulement entendu parler"]
-                }
-            },
-            'rec-ai-q-9': {
-                en: {
-                    question: "Do you think artificial intelligence represents an advanced stage in the evolution of e-recruitment?",
-                    options: ["Yes", "Somewhat", "No", "I don't know"]
-                },
-                fr: {
-                    question: "Pensez-vous que l’intelligence artificielle représente une étape avancée dans l’évolution du recrutement électronique ?",
-                    options: ["Oui", "Dans une certaine mesure", "Non", "Je ne sais pas"]
-                }
-            },
-            'rec-ai-q-10': {
-                en: {
-                    question: "To what extent does artificial intelligence speed up resume screening?",
-                    options: ["To a very great extent", "To a great extent", "To a moderate extent", "To a small extent", "Does not contribute"]
-                },
-                fr: {
-                    question: "Dans quelle mesure l’intelligence artificielle accélère-t-elle le tri des CV ?",
-                    options: ["Dans une très large mesure", "Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "Ne contribue pas"]
-                }
-            },
-            'rec-ai-q-11': {
-                en: {
-                    question: "Does artificial intelligence help match a candidate's qualifications with job requirements?",
-                    options: ["To a great extent", "To a moderate extent", "To a small extent", "Does not help"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle aide-t-elle à faire correspondre les qualifications du candidat aux exigences du poste ?",
-                    options: ["Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "N’aide pas"]
-                }
-            },
-            'rec-ai-q-12': {
-                en: {
-                    question: "Does artificial intelligence reduce the time and effort spent reviewing applications?",
-                    options: ["Yes, to a great extent", "Yes, somewhat", "No"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle réduit-elle le temps et l’effort consacrés à l’étude des candidatures ?",
-                    options: ["Oui, dans une large mesure", "Oui, dans une certaine mesure", "Non"]
-                }
-            },
-            'rec-ai-q-13': {
-                en: {
-                    question: "At which stage do you think artificial intelligence contributes the most?",
+                    question: "Has technological advancement contributed to improving recruitment services?",
                     options: [
-                        "Resume screening.",
-                        "Analyzing degrees and experience.",
-                        "Evaluating skills.",
-                        "Ranking candidates.",
-                        "Conducting initial interviews."
+                        "To a great extent.",
+                        "To a moderate extent.",
+                        "To a small extent.",
+                        "Did not contribute at all."
                     ]
                 },
                 fr: {
-                    question: "À quelle étape pensez-vous que l’intelligence artificielle apporte la plus grande contribution ?",
+                    question: "Le progrès technologique a-t-il contribué à améliorer les services de recrutement ?",
                     options: [
+                        "Dans une large mesure.",
+                        "Dans une mesure moyenne.",
+                        "Dans une faible mesure.",
+                        "N'a pas du tout contribué."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-6': {
+                en: {
+                    question: "At which stage can artificial intelligence be most useful?",
+                    options: [
+                        "Posting job offers.",
+                        "Screening resumes.",
+                        "Evaluating candidate skills.",
+                        "Conducting initial interviews.",
+                        "All stages."
+                    ]
+                },
+                fr: {
+                    question: "À quelle étape l'intelligence artificielle peut-elle être la plus utile ?",
+                    options: [
+                        "La publication des offres d'emploi.",
                         "Le tri des CV.",
-                        "L’analyse des diplômes et de l’expérience.",
-                        "L’évaluation des compétences.",
-                        "Le classement des candidats.",
-                        "La conduite des entretiens initiaux."
+                        "L'évaluation des compétences des candidats.",
+                        "La conduite des entretiens initiaux.",
+                        "Toutes les étapes."
                     ]
                 }
             },
-            'rec-ai-q-14': {
+            'rec-ai-v3-q-7': {
                 en: {
-                    question: "What is the main benefit artificial intelligence offers organizations in hiring?",
+                    question: "How can artificial intelligence help recruitment officers?",
                     options: [
-                        "Saving time.",
+                        "Speeding up the selection process.",
+                        "Identifying candidates best suited for the role.",
+                        "Reducing human errors.",
+                        "Facilitating application file management.",
+                        "All of the above."
+                    ]
+                },
+                fr: {
+                    question: "Comment l'intelligence artificielle peut-elle aider les responsables du recrutement ?",
+                    options: [
+                        "Accélérer le processus de sélection.",
+                        "Identifier les candidats les plus adaptés au poste.",
+                        "Réduire les erreurs humaines.",
+                        "Faciliter la gestion des dossiers de candidature.",
+                        "Toutes ces réponses."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-8': {
+                en: {
+                    question: "What is the most important opportunity artificial intelligence provides in recruitment?",
+                    options: [
+                        "Speed in processing applications.",
+                        "Accuracy in analyzing resumes.",
+                        "Improving selection quality.",
                         "Reducing recruitment costs.",
-                        "Streamlining application processing.",
-                        "Improving talent selection.",
-                        "Reducing administrative workload."
+                        "Expanding access to candidates."
                     ]
                 },
                 fr: {
-                    question: "Quel est le principal avantage de l’intelligence artificielle pour les organisations dans le recrutement ?",
+                    question: "Quelle est la principale opportunité offerte par l'intelligence artificielle dans le recrutement ?",
                     options: [
-                        "Le gain de temps.",
+                        "La rapidité de traitement des candidatures.",
+                        "La précision dans l'analyse des CV.",
+                        "L'amélioration de la qualité de sélection.",
                         "La réduction des coûts de recrutement.",
-                        "La simplification du traitement des dossiers.",
-                        "L’amélioration de la sélection des talents.",
-                        "La réduction de la charge administrative."
+                        "L'élargissement de l'accès aux candidats."
                     ]
                 }
             },
-            'rec-ai-q-15': {
+            'rec-ai-v3-q-9': {
                 en: {
-                    question: "Does artificial intelligence improve the accuracy of candidate selection?",
-                    options: ["To a very great extent", "To a great extent", "To a moderate extent", "To a small extent", "Does not contribute"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle améliore-t-elle la précision de la sélection des candidats ?",
-                    options: ["Dans une très large mesure", "Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "Ne contribue pas"]
-                }
-            },
-            'rec-ai-q-16': {
-                en: {
-                    question: "Does artificial intelligence help candidates find jobs suited to their qualifications?",
-                    options: ["Yes, to a great extent", "Yes, somewhat", "No"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle aide-t-elle les candidats à trouver des postes adaptés à leurs qualifications ?",
-                    options: ["Oui, dans une large mesure", "Oui, dans une certaine mesure", "Non"]
-                }
-            },
-            'rec-ai-q-17': {
-                en: {
-                    question: "Does artificial intelligence enhance objectivity and transparency in the selection process?",
-                    options: ["To a great extent", "To a moderate extent", "To a small extent", "Does not contribute"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle renforce-t-elle l’objectivité et la transparence du processus de sélection ?",
-                    options: ["Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "Ne contribue pas"]
-                }
-            },
-            'rec-ai-q-18': {
-                en: {
-                    question: "What is the main issue that may face the use of artificial intelligence in hiring?",
+                    question: "Can artificial intelligence achieve equal opportunities among candidates?",
                     options: [
-                        "Excluding qualified applicants due to technical errors.",
-                        "Inability to assess real-world skills.",
-                        "Bias and discrimination among candidates.",
-                        "Data privacy breaches.",
-                        "Lack of human judgment."
+                        "Yes, to a great extent.",
+                        "Yes, to some extent.",
+                        "No, because it may include biases.",
+                        "I cannot determine."
                     ]
                 },
                 fr: {
-                    question: "Quel est le principal problème lié à l’utilisation de l’intelligence artificielle dans le recrutement ?",
+                    question: "L'intelligence artificielle peut-elle garantir l'égalité des chances entre les candidats ?",
                     options: [
-                        "L’exclusion de candidats qualifiés en raison d’erreurs techniques.",
-                        "L’incapacité d’évaluer les compétences réelles.",
-                        "Les biais et la discrimination entre candidats.",
-                        "L’atteinte à la confidentialité des données.",
-                        "L’absence d’évaluation humaine."
+                        "Oui, dans une large mesure.",
+                        "Oui, dans une certaine mesure.",
+                        "Non, car elle peut comporter des biais.",
+                        "Je ne peux pas me prononcer."
                     ]
                 }
             },
-            'rec-ai-q-19': {
+            'rec-ai-v3-q-10': {
                 en: {
-                    question: "Could AI exclude a qualified candidate because keywords in their CV do not match job requirements?",
-                    options: ["Yes", "Maybe", "No", "I don't know"]
-                },
-                fr: {
-                    question: "L’IA peut-elle écarter un candidat qualifié parce que les mots-clés de son CV ne correspondent pas aux exigences du poste ?",
-                    options: ["Oui", "Peut-être", "Non", "Je ne sais pas"]
-                }
-            },
-            'rec-ai-q-20': {
-                en: {
-                    question: "Do you think relying on artificial intelligence may reduce human involvement in hiring?",
-                    options: ["To a great extent", "To a moderate extent", "To a small extent", "No impact"]
-                },
-                fr: {
-                    question: "Pensez-vous que le recours à l’intelligence artificielle peut réduire l’intervention humaine dans le recrutement ?",
-                    options: ["Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "Aucun impact"]
-                }
-            },
-            'rec-ai-q-21': {
-                en: {
-                    question: "Is maintaining the confidentiality of candidates' data a challenge when using AI?",
-                    options: ["Yes, to a great extent", "Yes, somewhat", "No", "I don't know"]
-                },
-                fr: {
-                    question: "La préservation de la confidentialité des données des candidats est-elle un défi avec l’IA ?",
-                    options: ["Oui, dans une large mesure", "Oui, dans une certaine mesure", "Non", "Je ne sais pas"]
-                }
-            },
-            'rec-ai-q-22': {
-                en: {
-                    question: "Does artificial intelligence help achieve equal opportunities among candidates?",
-                    options: ["To a great extent", "To a moderate extent", "To a small extent", "Does not contribute"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle contribue-t-elle à l’égalité des chances entre les candidats ?",
-                    options: ["Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "Ne contribue pas"]
-                }
-            },
-            'rec-ai-q-23': {
-                en: {
-                    question: "Can artificial intelligence accurately evaluate a candidate's competence and professional experience?",
-                    options: ["Yes", "Somewhat", "No"]
-                },
-                fr: {
-                    question: "L’intelligence artificielle peut-elle évaluer avec précision la compétence et l’expérience professionnelle d’un candidat ?",
-                    options: ["Oui", "Dans une certaine mesure", "Non"]
-                }
-            },
-            'rec-ai-q-24': {
-                en: {
-                    question: "Can using artificial intelligence affect how candidates are ranked based on skills and qualifications?",
-                    options: ["Yes, to a great extent", "Yes, somewhat", "No", "I don't know"]
-                },
-                fr: {
-                    question: "L’utilisation de l’intelligence artificielle peut-elle influencer le classement des candidats selon leurs compétences ?",
-                    options: ["Oui, dans une large mesure", "Oui, dans une certaine mesure", "Non", "Je ne sais pas"]
-                }
-            },
-            'rec-ai-q-25': {
-                en: {
-                    question: "Who do you prefer to make the final decision on selecting a candidate?",
+                    question: "What is the biggest challenge facing the use of artificial intelligence in recruitment?",
                     options: [
-                        "Artificial intelligence alone.",
-                        "The recruiter alone.",
-                        "Artificial intelligence and the recruiter together."
+                        "Potential bias in candidate selection.",
+                        "Lack of human evaluation.",
+                        "Weak protection of personal data.",
+                        "High technology costs.",
+                        "Lack of expertise in using it."
                     ]
                 },
                 fr: {
-                    question: "Qui préférez-vous voir prendre la décision finale concernant le choix d’un candidat ?",
+                    question: "Quel est le plus grand défi lié à l'utilisation de l'intelligence artificielle dans le recrutement ?",
                     options: [
-                        "L’intelligence artificielle seule.",
-                        "Le recruteur seul.",
-                        "L’intelligence artificielle et le recruteur ensemble."
+                        "Le risque de biais dans la sélection des candidats.",
+                        "L'absence d'évaluation humaine.",
+                        "La faible protection des données personnelles.",
+                        "Le coût élevé de la technologie.",
+                        "Le manque d'expertise pour l'utiliser."
                     ]
                 }
             },
-            'rec-ai-q-26': {
+            'rec-ai-v3-q-11': {
                 en: {
-                    question: "In your opinion, to what extent has artificial intelligence improved the recruitment process?",
-                    options: ["To a very great extent", "To a great extent", "To a moderate extent", "To a small extent", "Did not improve"]
+                    question: "Can relying on artificial intelligence lead to rejecting qualified candidates?",
+                    options: [
+                        "Yes.",
+                        "No.",
+                        "Possible in some cases.",
+                        "I cannot determine."
+                    ]
                 },
                 fr: {
-                    question: "Selon vous, dans quelle mesure l’intelligence artificielle a-t-elle amélioré le processus de recrutement ?",
-                    options: ["Dans une très large mesure", "Dans une large mesure", "Dans une mesure moyenne", "Dans une faible mesure", "N’a pas amélioré"]
+                    question: "Le recours à l'intelligence artificielle peut-il entraîner le rejet de candidats qualifiés ?",
+                    options: [
+                        "Oui.",
+                        "Non.",
+                        "Possible dans certains cas.",
+                        "Je ne peux pas me prononcer."
+                    ]
                 }
             },
-            'rec-ai-q-27': {
+            'rec-ai-v3-q-12': {
                 en: {
-                    question: "Do you support organizations adopting artificial intelligence in future recruitment processes?",
-                    options: ["Strongly support", "Support", "Neutral", "Do not support"]
+                    question: "What is the best model for future recruitment services?",
+                    options: [
+                        "Relying on traditional methods.",
+                        "Relying on technology and artificial intelligence.",
+                        "Combining traditional and modern recruitment.",
+                        "Relying on artificial intelligence with human supervision."
+                    ]
                 },
                 fr: {
-                    question: "Soutenez-vous l’adoption de l’intelligence artificielle par les organisations dans les futurs recrutements ?",
-                    options: ["Tout à fait favorable", "Favorable", "Neutre", "Défavorable"]
+                    question: "Quel est le meilleur modèle pour les services de recrutement à l'avenir ?",
+                    options: [
+                        "S'appuyer sur les méthodes traditionnelles.",
+                        "S'appuyer sur la technologie et l'intelligence artificielle.",
+                        "Combiner le recrutement traditionnel et moderne.",
+                        "S'appuyer sur l'intelligence artificielle avec supervision humaine."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-13': {
+                en: {
+                    question: "What is your suggestion to improve the use of artificial intelligence in recruitment services?",
+                    options: [
+                        "Strengthening human oversight.",
+                        "Protecting candidates' personal data.",
+                        "Improving the accuracy of AI systems.",
+                        "Ensuring equality and transparency.",
+                        "Training HR officers on how to use it."
+                    ]
+                },
+                fr: {
+                    question: "Quelle est votre suggestion pour améliorer l'utilisation de l'intelligence artificielle dans le recrutement ?",
+                    options: [
+                        "Renforcer le contrôle humain.",
+                        "Protéger les données personnelles des candidats.",
+                        "Améliorer la précision des systèmes d'IA.",
+                        "Garantir l'égalité et la transparence.",
+                        "Former les responsables RH à son utilisation."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-14': {
+                en: {
+                    question: "Which stage represented the greatest difficulty in traditional recruitment?",
+                    options: [
+                        "Preparing and gathering paper documents.",
+                        "Traveling to submit the application file.",
+                        "Waiting for applications to be reviewed.",
+                        "Difficulty accessing job offers.",
+                        "Finding out the selection results."
+                    ]
+                },
+                fr: {
+                    question: "Quelle étape représentait la plus grande difficulté dans le recrutement traditionnel ?",
+                    options: [
+                        "Préparer et rassembler les documents papier.",
+                        "Se déplacer pour déposer le dossier de candidature.",
+                        "Attendre l'étude des dossiers.",
+                        "La difficulté d'accès aux offres d'emploi.",
+                        "Connaître les résultats de la sélection."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-15': {
+                en: {
+                    question: "What is still lacking in e-recruitment despite its development?",
+                    options: [
+                        "Direct communication with recruitment officers.",
+                        "Transparency in reviewing applications.",
+                        "Ease of use of platforms.",
+                        "Speed of response to candidates.",
+                        "Ensuring personal information protection."
+                    ]
+                },
+                fr: {
+                    question: "Qu'est-ce qui manque encore au recrutement électronique malgré son évolution ?",
+                    options: [
+                        "La communication directe avec les recruteurs.",
+                        "La transparence dans l'étude des dossiers.",
+                        "La facilité d'utilisation des plateformes.",
+                        "La rapidité de réponse aux candidats.",
+                        "La garantie de protection des informations personnelles."
+                    ]
                 }
             }
         };
@@ -1408,7 +1263,7 @@
         }
 
         const STORAGE_KEY = 'class_survey_participants_v1';
-        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v2_rec_ai';
+        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v3_rec_ai';
         const SETTINGS_STORAGE_KEY = 'class_survey_settings_v1';
 
         const TRANSLATIONS = {
@@ -1491,8 +1346,8 @@
                 thankYouName: (name) => `Thank you, ${name}!`,
                 recordedSummary: (count, sec) => `Recorded ${count} ${count === 1 ? 'response' : 'responses'} in ${sec}s. Pass the screen to the next classmate!`,
                 recordedCatchup: (count) => `Your ${count} new ${count === 1 ? 'response has' : 'responses have'} been added to our class statistics.`,
-                conclusionLabel: 'Please share your personal opinion on artificial intelligence in recruitment—covering how it helps develop hiring compared to traditional methods, the opportunities it offers, the limitations it faces, and its impact on candidate selection. You may also share any suggestions or remarks you find important.',
-                conclusionPlaceholder: 'Write your personal opinion, opportunities, limitations, or suggestions here...',
+                conclusionLabel: 'What is your personal opinion on adopting artificial intelligence in recruitment services, and what are your suggestions to ensure a balance between technological progress and preserving the human role in candidate selection?',
+                conclusionPlaceholder: 'Write your personal opinion and suggestions here...',
                 conclusionSaved: 'Conclusion saved!',
                 saveConclusion: 'Save Conclusion',
                 updatedConclusion: 'Updated',
@@ -1590,8 +1445,8 @@
                 thankYouName: (name) => `Merci, ${name} !`,
                 recordedSummary: (count, sec) => `${count} ${count === 1 ? 'réponse enregistrée' : 'réponses enregistrées'} en ${sec}s. Passez l’écran au camarade suivant !`,
                 recordedCatchup: (count) => `Vos ${count} nouvelles réponses ont été ajoutées aux statistiques de la classe.`,
-                conclusionLabel: 'Veuillez partager votre avis personnel sur l’intelligence artificielle au service du recrutement : sa contribution au développement du recrutement par rapport aux méthodes traditionnelles, les opportunités qu’elle offre, les limites de son utilisation et son impact sur la sélection des candidats. Vous pouvez également ajouter toute suggestion ou remarque importante.',
-                conclusionPlaceholder: 'Rédigez votre avis personnel, les opportunités, les limites ou vos suggestions ici...',
+                conclusionLabel: 'Quelle est votre opinion personnelle sur l’adoption de l’intelligence artificielle dans les services de recrutement, et quelles sont vos suggestions pour garantir un équilibre entre le progrès technologique et le maintien du rôle humain dans la sélection des candidats ?',
+                conclusionPlaceholder: 'Rédigez votre avis personnel et vos suggestions ici...',
                 conclusionSaved: 'Conclusion enregistrée !',
                 saveConclusion: 'Enregistrer',
                 updatedConclusion: 'Mis à jour',
@@ -1689,8 +1544,8 @@
                 thankYouName: (name) => `شكراً لك، ${name}!`,
                 recordedSummary: (count, sec) => `تم تسجيل ${count} إجابات خلال ${sec} ثانية. مرّر الجهاز للزميل التالي!`,
                 recordedCatchup: (count) => `تمت إضافة ${count} إجابات جديدة إلى إحصائيات القسم.`,
-                conclusionLabel: 'نرجو منكم تقديم رأيكم الشخصي حول موضوع الذكاء الاصطناعي في خدمة التوظيف، من حيث مساهمته في تطوير عملية التوظيف مقارنة بالطرق التقليدية، والفرص التي يوفرها، والقيود التي تواجه استخدامه، وتأثيره على اختيار المترشحين. كما يمكنكم تقديم أي اقتراحات أو ملاحظات ترونها مهمة.',
-                conclusionPlaceholder: 'اكتب رأيك الشخصي والفرص والقيود أو أي اقتراحات وملاحظات هنا...',
+                conclusionLabel: 'ما رأيك الشخصي في اعتماد الذكاء الاصطناعي في خدمات التوظيف، وما هي اقتراحاتك لضمان تحقيق التوازن بين التطور التكنولوجي والحفاظ على الدور الإنساني في اختيار المترشحين؟',
+                conclusionPlaceholder: 'اكتب رأيك الشخصي واقتراحاتك هنا...',
                 conclusionSaved: 'تم حفظ الاستنتاج!',
                 saveConclusion: 'حفظ الاستنتاج',
                 updatedConclusion: 'تم التحديث',

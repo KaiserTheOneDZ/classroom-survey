@@ -1,0 +1,3214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Classroom Survey & Statistics</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans, Inter & Cairo (for Arabic) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Tone.js for subtle synthesized UI sound effects (no external audio URLs) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Firebase Modular SDK for shared cross-device survey storage -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : 'default-app-id';
+
+        function updateSyncStatusBadge(mode) {
+            const dot = document.getElementById('sync-status-dot');
+            const text = document.getElementById('sync-status-text');
+            if (!dot || !text) return;
+
+            if (mode === 'live') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+                text.textContent = 'Live Cloud Sync';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                text.textContent = 'Local Device Only';
+            }
+        }
+
+        function resolveFirebaseConfig() {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                return typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+            }
+            if (window.CLASS_SURVEY_FIREBASE_CONFIG && typeof window.CLASS_SURVEY_FIREBASE_CONFIG === 'object') {
+                return window.CLASS_SURVEY_FIREBASE_CONFIG;
+            }
+            return null;
+        }
+
+        window.cloudSync = {
+            enabled: false,
+            db: null,
+            auth: null,
+            user: null,
+            appId,
+            saveParticipant: async () => {},
+            deleteParticipant: async () => {},
+            clearAllParticipants: async () => {},
+            subscribeParticipants: () => {},
+            saveQuestion: async () => {},
+            deleteQuestion: async () => {},
+            syncQuestionsList: async () => {},
+            subscribeQuestions: () => {},
+            saveSettings: async () => {},
+            subscribeSettings: () => {}
+        };
+
+        async function initSharedBackend() {
+            const firebaseConfig = resolveFirebaseConfig();
+            if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId) {
+                updateSyncStatusBadge('local');
+                return;
+            }
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                const user = auth.currentUser;
+                if (!user) {
+                    updateSyncStatusBadge('local');
+                    return;
+                }
+
+                window.cloudSync.enabled = true;
+                window.cloudSync.db = db;
+                window.cloudSync.auth = auth;
+                window.cloudSync.user = user;
+                updateSyncStatusBadge('live');
+
+                const participantsColRef = () => collection(db, 'artifacts', appId, 'public', 'data', 'survey_participants');
+                const questionsColRef = () => collection(db, 'artifacts', appId, 'public', 'data', 'survey_questions');
+                const settingsDocRef = () => doc(db, 'artifacts', appId, 'public', 'data', 'survey_meta', 'settings');
+
+                window.cloudSync.saveParticipant = async (participant) => {
+                    if (!window.cloudSync.user || !participant?.id) return;
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'survey_participants', String(participant.id));
+                    await setDoc(docRef, {
+                        id: String(participant.id),
+                        name: String(participant.name || ''),
+                        responses: participant.responses || {},
+                        answeredQuestionIds: Array.isArray(participant.answeredQuestionIds) ? participant.answeredQuestionIds : [],
+                        conclusion: String(participant.conclusion || ''),
+                        completed: Boolean(participant.completed),
+                        durationSec: Number(participant.durationSec) || 0,
+                        updatedAt: Date.now()
+                    });
+                };
+
+                window.cloudSync.deleteParticipant = async (id) => {
+                    if (!window.cloudSync.user || !id) return;
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'survey_participants', String(id));
+                    await deleteDoc(docRef);
+                };
+
+                window.cloudSync.clearAllParticipants = async (currentList = []) => {
+                    if (!window.cloudSync.user) return;
+                    await Promise.all(
+                        currentList.map(p =>
+                            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'survey_participants', String(p.id)))
+                        )
+                    );
+                };
+
+                window.cloudSync.subscribeParticipants = (onRemoteUpdate) => {
+                    if (!window.cloudSync.user) return;
+                    onSnapshot(
+                        participantsColRef(),
+                        (snapshot) => {
+                            const remoteList = snapshot.docs.map(d => ({
+                                id: d.id,
+                                ...d.data()
+                            }));
+                            onRemoteUpdate(remoteList);
+                        },
+                        (error) => {
+                            console.warn('Participants cloud sync error:', error);
+                            updateSyncStatusBadge('local');
+                        }
+                    );
+                };
+
+                window.cloudSync.saveQuestion = async (question) => {
+                    if (!window.cloudSync.user || !question?.id) return;
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'survey_questions', String(question.id));
+                    await setDoc(docRef, {
+                        id: String(question.id),
+                        question: String(question.question || ''),
+                        options: Array.isArray(question.options) ? question.options : [],
+                        updatedAt: Date.now()
+                    });
+                };
+
+                window.cloudSync.deleteQuestion = async (questionId) => {
+                    if (!window.cloudSync.user || !questionId) return;
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'survey_questions', String(questionId));
+                    await deleteDoc(docRef);
+                };
+
+                window.cloudSync.syncQuestionsList = async (questionList = [], previousIds = []) => {
+                    if (!window.cloudSync.user) return;
+                    const currentIds = new Set(questionList.map(q => String(q.id)));
+                    const removedIds = previousIds.filter(id => !currentIds.has(String(id)));
+                    await Promise.all([
+                        ...questionList.map(q =>
+                            setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'survey_questions', String(q.id)), {
+                                id: String(q.id),
+                                question: String(q.question || ''),
+                                options: Array.isArray(q.options) ? q.options : [],
+                                updatedAt: Date.now()
+                            })
+                        ),
+                        ...removedIds.map(id =>
+                            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'survey_questions', String(id)))
+                        )
+                    ]);
+                };
+
+                window.cloudSync.subscribeQuestions = (onRemoteQuestions) => {
+                    if (!window.cloudSync.user) return;
+                    onSnapshot(
+                        questionsColRef(),
+                        (snapshot) => {
+                            const remoteQuestions = snapshot.docs.map(d => ({
+                                id: d.id,
+                                ...d.data()
+                            }));
+                            onRemoteQuestions(remoteQuestions);
+                        },
+                        (error) => {
+                            console.warn('Questions cloud sync error:', error);
+                        }
+                    );
+                };
+
+                window.cloudSync.saveSettings = async (settingsObj) => {
+                    if (!window.cloudSync.user || !settingsObj) return;
+                    await setDoc(settingsDocRef(), {
+                        lang: settingsObj.lang,
+                        quizTitle: settingsObj.quizTitle,
+                        shuffleQuestions: !!settingsObj.shuffleQuestions,
+                        privacyMode: !!settingsObj.privacyMode,
+                        adminPin: settingsObj.adminPin,
+                        updatedAt: Date.now()
+                    }, { merge: true });
+                };
+
+                window.cloudSync.subscribeSettings = (onRemoteSettings) => {
+                    if (!window.cloudSync.user) return;
+                    onSnapshot(
+                        settingsDocRef(),
+                        (snapshot) => {
+                            if (snapshot.exists()) {
+                                onRemoteSettings(snapshot.data());
+                            }
+                        },
+                        (error) => {
+                            console.warn('Settings cloud sync error:', error);
+                        }
+                    );
+                };
+
+                if (typeof window.onCloudSyncReady === 'function') {
+                    window.onCloudSyncReady();
+                }
+            } catch (err) {
+                console.warn('Shared backend unavailable, using local storage fallback:', err);
+                updateSyncStatusBadge('local');
+            }
+        }
+
+        initSharedBackend();
+    </script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Cairo', 'sans-serif'],
+                        display: ['"Plus Jakarta Sans"', 'Cairo', 'Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @keyframes panelEnter {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-panel {
+            animation: panelEnter 0.22s ease-out forwards;
+        }
+        .bg-grid-pattern {
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        body.dark-theme.bg-grid-pattern {
+            background-image: radial-gradient(#1e293b 1px, transparent 1px);
+        }
+        body.rtl-mode {
+            font-family: 'Cairo', 'Inter', sans-serif;
+        }
+        body.rtl-mode .font-display {
+            font-family: 'Cairo', 'Plus Jakarta Sans', sans-serif;
+        }
+        @keyframes confettiFall {
+            0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(105vh) rotate(720deg); opacity: 0; }
+        }
+        .confetti-piece {
+            position: fixed;
+            top: 0;
+            width: 9px;
+            height: 9px;
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 60;
+            animation: confettiFall linear forwards;
+        }
+    </style>
+</head>
+<body id="app-body" class="bg-slate-100 bg-grid-pattern text-slate-900 font-sans antialiased min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-indigo-100 selection:text-indigo-900 relative overflow-x-hidden transition-colors duration-300">
+
+    <!-- Subtle Decorative Ambient Glow -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden -z-10">
+        <div id="glow-1" class="absolute -top-24 -left-24 w-96 h-96 bg-indigo-200/40 rounded-full blur-3xl transition-colors duration-500"></div>
+        <div id="glow-2" class="absolute -bottom-24 -right-24 w-96 h-96 bg-sky-200/40 rounded-full blur-3xl transition-colors duration-500"></div>
+    </div>
+
+    <!-- Top Floating Utility Bar (Topic Title, Sync Status, Language Switcher, Sound & Theme) -->
+    <div class="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+        <div class="flex flex-wrap items-center gap-2">
+            <div id="presentation-badge" class="inline-flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                <span id="custom-quiz-title-display">Class Presentation Survey</span>
+            </div>
+            <span id="sync-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/85 border border-slate-200/80 text-slate-600">
+                <span id="sync-status-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span id="sync-status-text">Local Device Only</span>
+            </span>
+        </div>
+        <div class="flex items-center gap-1.5 sm:gap-2">
+            <!-- Language Switcher: EN / FR / AR -->
+            <div class="inline-flex items-center p-0.5 rounded-xl bg-white/85 border border-slate-200/80 shadow-2xs" role="group" aria-label="Language">
+                <button type="button" id="lang-btn-en" onclick="setLanguage('en')"
+                    class="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-600 text-white transition-colors cursor-pointer">
+                    EN
+                </button>
+                <button type="button" id="lang-btn-fr" onclick="setLanguage('fr')"
+                    class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">
+                    FR
+                </button>
+                <button type="button" id="lang-btn-ar" onclick="setLanguage('ar')"
+                    class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">
+                    عربي
+                </button>
+            </div>
+
+            <button type="button" id="sound-toggle-btn" onclick="toggleSound()" title="Toggle sound effects"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/85 hover:bg-white text-slate-600 border border-slate-200/80 shadow-2xs transition-all cursor-pointer">
+                <i id="sound-icon" class="fa-solid fa-volume-high text-indigo-600"></i>
+                <span id="sound-label" class="hidden sm:inline">Sound On</span>
+            </button>
+            <button type="button" id="theme-toggle-btn" onclick="toggleTheme()" title="Switch Light / Dark theme"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/85 hover:bg-white text-slate-600 border border-slate-200/80 shadow-2xs transition-all cursor-pointer">
+                <i id="theme-icon" class="fa-solid fa-moon text-indigo-600"></i>
+                <span id="theme-label" class="hidden sm:inline">Dark</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Centered Survey Card -->
+    <main id="main-card" class="w-full max-w-2xl bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl shadow-slate-200/70 border border-slate-200/80 overflow-hidden transition-all duration-300">
+
+        <!-- 1. Start Screen: Student Entry Only -->
+        <div id="start-screen" class="animate-panel p-7 sm:p-11 space-y-7">
+            <div class="flex items-start justify-between gap-4">
+                <div class="space-y-2.5">
+                    <div id="start-pill" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-semibold">
+                        <span class="w-2 h-2 rounded-full bg-indigo-600 animate-pulse"></span>
+                        <span id="start-badge-text">Live Class Statistics</span>
+                    </div>
+                    <h1 id="start-heading" class="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                        Share your perspective with the class
+                    </h1>
+                    <p id="start-subheading" class="text-slate-500 text-sm sm:text-base">
+                        Enter your name below to add your responses to our live presentation statistics.
+                    </p>
+                </div>
+                <button type="button" onclick="openAdminScreen()" id="open-admin-btn" title="Owner / Admin Panel"
+                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-indigo-600 px-3 py-2 rounded-xl hover:bg-indigo-50/70 transition-colors cursor-pointer shrink-0">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span id="admin-btn-label">Admin</span>
+                </button>
+            </div>
+
+            <!-- Student Name Form -->
+            <form id="name-form" onsubmit="startSurveyForStudent(event)" class="space-y-3 pt-1">
+                <label for="student-name-input" id="name-label" class="block text-sm font-semibold text-slate-700">Your Name</label>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <div class="relative flex-1">
+                        <i class="fa-regular fa-user absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="student-name-input" maxlength="40" autocomplete="off"
+                            placeholder="Type your name..."
+                            oninput="handleNameInput()"
+                            class="w-full rounded-xl border-2 border-slate-200 pl-11 pr-4 py-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/10 focus:outline-none transition-all">
+                    </div>
+                    <button type="submit" id="start-quiz-btn" disabled
+                        class="py-3.5 px-7 rounded-xl font-semibold text-base bg-slate-200 text-slate-400 cursor-not-allowed transition-all shrink-0 inline-flex items-center justify-center gap-2">
+                        <span id="start-btn-label">Start Survey</span>
+                        <i class="fa-solid fa-arrow-right text-sm"></i>
+                    </button>
+                </div>
+                <p id="duplicate-name-warning" class="hidden text-xs font-semibold text-rose-600 pt-1">
+                    This name has already submitted responses and cannot participate again.
+                </p>
+                <div id="catchup-offer-box" class="hidden mt-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-0.5">
+                        <p id="catchup-offer-title" class="text-xs font-bold text-amber-900">New survey questions were added!</p>
+                        <p id="catchup-offer-desc" class="text-xs text-amber-800">Answer only the new questions to add to your responses.</p>
+                    </div>
+                    <button type="button" id="start-catchup-btn" onclick="startCatchupForStudent()"
+                        class="py-2 px-4 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer shrink-0">
+                        <span id="catchup-btn-label">Answer New</span> (<span id="catchup-new-count">0</span>)
+                    </button>
+                </div>
+                <p id="start-question-count-hint" class="text-xs text-slate-400 pt-1">
+                    3 survey questions • No right or wrong answers
+                </p>
+            </form>
+        </div>
+
+        <!-- 1B. Admin Screen: PIN Unlock & Private Owner Controls -->
+        <div id="admin-screen" class="hidden animate-panel p-7 sm:p-10 space-y-6">
+            <div class="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div class="space-y-1">
+                    <h2 id="admin-heading" class="font-display text-xl sm:text-2xl font-extrabold text-slate-900">Statistics & Admin Panel</h2>
+                    <p id="admin-subtitle" class="text-slate-500 text-sm">Enter admin PIN to view live statistics, respondents, and survey questions.</p>
+                </div>
+                <button type="button" onclick="closeAdminScreen()"
+                    class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0">
+                    <i class="fa-solid fa-arrow-left text-xs"></i>
+                    <span id="back-btn-label">Back</span>
+                </button>
+            </div>
+
+            <!-- PIN Gate -->
+            <form id="admin-pin-form" onsubmit="unlockAdmin(event)" class="space-y-3">
+                <label for="admin-pin-input" id="admin-pin-label" class="block text-sm font-semibold text-slate-700">Admin PIN</label>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <input type="password" id="admin-pin-input" maxlength="12" inputmode="numeric"
+                        placeholder="Enter admin PIN..."
+                        class="flex-1 rounded-xl border-2 border-slate-200 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none">
+                    <button type="submit" id="unlock-btn-label"
+                        class="py-3 px-6 rounded-xl font-semibold text-base bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer shrink-0">
+                        Unlock
+                    </button>
+                </div>
+                <p id="admin-pin-error" class="hidden text-sm font-semibold text-rose-600">Incorrect PIN.</p>
+            </form>
+
+            <!-- Private Owner Dashboard (Hidden until unlocked) -->
+            <div id="admin-dashboard-section" class="hidden space-y-5">
+                <!-- Quick Survey Stats Summary Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        <p id="stat-label-respondents" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Respondents</p>
+                        <p id="stat-total-students" class="font-display text-xl font-extrabold text-slate-900 mt-0.5">0</p>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        <p id="stat-label-votes" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Votes</p>
+                        <p id="stat-total-votes" class="font-display text-xl font-extrabold text-indigo-600 mt-0.5">0</p>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        <p id="stat-label-avg-time" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Avg Completion Time</p>
+                        <p id="stat-avg-time" class="font-display text-xl font-extrabold text-emerald-600 mt-0.5">—</p>
+                    </div>
+                </div>
+
+                <!-- 4 Clean Admin Tabs -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 p-1 bg-slate-100 rounded-xl gap-1">
+                    <button type="button" id="tab-btn-stats" onclick="switchAdminTab('stats')"
+                        class="py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold bg-white text-slate-900 shadow-sm transition-all cursor-pointer">
+                        <span id="tab-label-stats">Statistics</span>
+                    </button>
+                    <button type="button" id="tab-btn-students" onclick="switchAdminTab('students')"
+                        class="py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 transition-all cursor-pointer">
+                        <span id="tab-label-students">Respondents</span> (<span id="classmate-count">0</span>)
+                    </button>
+                    <button type="button" id="tab-btn-questions" onclick="switchAdminTab('questions')"
+                        class="py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 transition-all cursor-pointer">
+                        <span id="tab-label-questions">Questions</span> (<span id="admin-question-count">3</span>)
+                    </button>
+                    <button type="button" id="tab-btn-settings" onclick="switchAdminTab('settings')"
+                        class="py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 transition-all cursor-pointer">
+                        <span id="tab-label-settings">Settings</span>
+                    </button>
+                </div>
+
+                <!-- Tab 1: Live Survey Statistics -->
+                <div id="admin-tab-stats" class="space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span id="live-poll-heading" class="text-xs font-bold uppercase tracking-wider text-slate-500">Live Poll Breakdown</span>
+                        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                            <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80" role="group" aria-label="Graph type">
+                                <button type="button" id="chart-mode-bar" onclick="setChartMode('bar')"
+                                    class="px-2.5 py-1 rounded-md text-xs font-bold bg-white text-indigo-600 shadow-2xs transition-colors cursor-pointer inline-flex items-center gap-1">
+                                    <i class="fa-solid fa-chart-column text-[11px]"></i>
+                                    <span id="chart-mode-bar-label">Bar Graph</span>
+                                </button>
+                                <button type="button" id="chart-mode-pie" onclick="setChartMode('pie')"
+                                    class="px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer inline-flex items-center gap-1">
+                                    <i class="fa-solid fa-chart-pie text-[11px]"></i>
+                                    <span id="chart-mode-pie-label">Pie Graph</span>
+                                </button>
+                            </div>
+                            <button type="button" id="stats-export-excel-btn" onclick="exportResultsExcel()"
+                                class="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer">
+                                <i class="fa-solid fa-file-excel mr-1"></i><span class="export-excel-text">Export Excel</span>
+                            </button>
+                            <button type="button" id="stats-export-csv-btn" onclick="exportResultsCSV()"
+                                class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer">
+                                <i class="fa-solid fa-download mr-1"></i>CSV
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Visual Summary Graph Card -->
+                    <div id="statistics-graph-card" class="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="space-y-0.5 min-w-0 flex-1">
+                                <p id="graph-card-label" class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Statistics Graph</p>
+                                <h3 id="graph-question-title" class="text-sm font-bold text-slate-900 truncate">—</h3>
+                            </div>
+                            <select id="graph-question-select" onchange="renderStatisticsGraph()" aria-label="Select survey question for graph"
+                                class="max-w-full sm:max-w-xs rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-600 focus:outline-none">
+                                <!-- Populated via JS -->
+                            </select>
+                        </div>
+                        <div id="statistics-graph-canvas" class="pt-1">
+                            <!-- SVG Bar / Pie Graph rendered via JS -->
+                        </div>
+                    </div>
+
+                    <div id="survey-stats-container" class="space-y-4 max-h-80 overflow-y-auto pr-1">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- Tab 2: Respondents List -->
+                <div id="admin-tab-students" class="hidden space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="filter-btn-all" onclick="setStudentFilter('all')"
+                                class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-600 text-white cursor-pointer">
+                                All
+                            </button>
+                            <button type="button" id="filter-btn-completed" onclick="setStudentFilter('completed')"
+                                class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                                Completed
+                            </button>
+                            <button type="button" id="filter-btn-inprogress" onclick="setStudentFilter('inprogress')"
+                                class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                                In Progress
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <button type="button" id="export-excel-btn" onclick="exportResultsExcel()"
+                                class="hidden text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer">
+                                <i class="fa-solid fa-file-excel mr-1"></i><span class="export-excel-text">Export Excel</span>
+                            </button>
+                            <button type="button" id="export-csv-btn" onclick="exportResultsCSV()"
+                                class="hidden text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer">
+                                <i class="fa-solid fa-download mr-1"></i>CSV
+                            </button>
+                            <button type="button" id="clear-list-btn" onclick="clearClassmatesList()"
+                                class="hidden text-xs font-semibold text-slate-400 hover:text-rose-600 cursor-pointer">
+                                Clear List
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="classmates-list-container" class="divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-slate-50/50 max-h-72 overflow-y-auto">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- Tab 3: Manage Survey Questions (Unlimited Numbered Choices 1, 2, 3...) -->
+                <div id="admin-tab-questions" class="hidden space-y-4">
+                    <form onsubmit="addNewQuestion(event)" class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span id="add-question-heading" class="text-xs font-bold uppercase tracking-wider text-indigo-600">Add a Survey Question</span>
+                            <button type="button" id="reset-samples-btn" onclick="resetDefaultQuestions()" class="text-xs text-slate-400 hover:text-slate-700 cursor-pointer">
+                                Reset Samples
+                            </button>
+                        </div>
+                        <p id="active-questions-list-label" class="text-xs font-bold uppercase tracking-wider text-slate-400">Active Survey Questions</p>
+                        <input type="text" id="new-q-text" required placeholder="Type your survey question here..."
+                            class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-none">
+
+                        <div id="choice-inputs-container" class="space-y-2">
+                            <!-- Rendered dynamically via JS with numbers 1, 2, 3... -->
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <button type="button" onclick="addChoiceRow()"
+                                class="py-1.5 px-3 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer inline-flex items-center gap-1.5">
+                                <i class="fa-solid fa-plus text-[11px] text-indigo-600"></i>
+                                <span id="add-choice-btn-label">Add Choice</span>
+                            </button>
+                            <button type="submit"
+                                class="py-2 px-4 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">
+                                <span id="save-question-btn-label">Save Question</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div id="admin-questions-list" class="divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-white max-h-56 overflow-y-auto">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- Tab 4: Settings -->
+                <div id="admin-tab-settings" class="hidden space-y-4">
+                    <form onsubmit="savePresentationSettings(event)" class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4">
+                        <div class="space-y-1.5">
+                            <label for="setting-quiz-title" id="setting-title-label" class="block text-xs font-bold uppercase tracking-wider text-slate-600">Presentation / Survey Title</label>
+                            <input type="text" id="setting-quiz-title" maxlength="60" placeholder="e.g., Class Screen-Time Habits"
+                                class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-none">
+                        </div>
+
+                        <div class="flex items-center justify-between pt-1 gap-4">
+                            <div>
+                                <p id="setting-shuffle-label" class="text-sm font-semibold text-slate-800">Shuffle Question Order</p>
+                                <p id="setting-shuffle-desc" class="text-xs text-slate-500">Randomize question order for each classmate.</p>
+                            </div>
+                            <input type="checkbox" id="setting-shuffle-questions" class="w-5 h-5 accent-indigo-600 rounded cursor-pointer shrink-0">
+                        </div>
+
+                        <div class="flex items-center justify-between pt-1 gap-4">
+                            <div>
+                                <p id="setting-privacy-label" class="text-sm font-semibold text-slate-800">Projector Privacy Mode</p>
+                                <p id="setting-privacy-desc" class="text-xs text-slate-500">Hide individual respondent choices & conclusions on screen.</p>
+                            </div>
+                            <input type="checkbox" id="setting-privacy-mode" class="w-5 h-5 accent-indigo-600 rounded cursor-pointer shrink-0">
+                        </div>
+
+                        <div class="flex items-center justify-between pt-1 gap-4">
+                            <div>
+                                <p id="setting-pin-label" class="text-sm font-semibold text-slate-800">Change Admin PIN</p>
+                                <p id="setting-pin-desc" class="text-xs text-slate-500">Set a custom PIN (at least 4 digits).</p>
+                            </div>
+                            <input type="password" id="setting-admin-pin" maxlength="12" inputmode="numeric" placeholder="••••"
+                                class="w-28 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-center font-bold text-slate-900 focus:border-indigo-600 focus:outline-none">
+                        </div>
+
+                        <div class="flex items-center justify-between pt-3 border-t border-slate-200/80">
+                            <span id="settings-saved-msg" class="text-xs font-semibold text-emerald-600 opacity-0 transition-opacity">Saved!</span>
+                            <button type="submit" id="save-settings-btn"
+                                class="py-2 px-5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">
+                                Save Settings
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. Survey Progress Header -->
+        <div id="quiz-header" class="hidden bg-slate-50/90 border-b border-slate-200/80 px-6 sm:px-8 py-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span id="question-counter" class="text-xs sm:text-sm font-bold uppercase tracking-wider text-indigo-600">
+                    Question 1 of 3
+                </span>
+                <span id="active-student-badge" class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 bg-white px-3 py-1 rounded-full border border-slate-200">
+                    <i class="fa-regular fa-user text-indigo-500 text-xs"></i>
+                    <span id="active-student-name-text">—</span>
+                </span>
+            </div>
+            <!-- Smooth Progress Bar -->
+            <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                <div id="progress-bar-fill" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 33%"></div>
+            </div>
+        </div>
+
+        <!-- Survey Question & Options Container -->
+        <div id="quiz-body" class="hidden animate-panel p-6 sm:p-10 space-y-6">
+
+            <!-- Question Text -->
+            <h1 id="question-text" class="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 leading-snug tracking-tight">
+                <!-- Rendered via JS -->
+            </h1>
+
+            <!-- Survey Options List -->
+            <div id="options-container" class="space-y-3" role="radiogroup" aria-label="Survey choices">
+                <!-- Rendered via JS -->
+            </div>
+
+            <!-- Action Button -->
+            <div class="pt-2 space-y-2">
+                <button type="button" id="confirm-btn" onclick="submitCurrentChoice()" disabled
+                    class="w-full py-3.5 px-6 rounded-xl font-semibold text-base bg-slate-200 text-slate-400 cursor-not-allowed transition-all inline-flex items-center justify-center gap-2">
+                    <span id="confirm-btn-label">Next Question</span>
+                    <i class="fa-solid fa-arrow-right text-sm"></i>
+                </button>
+                <p id="keyboard-hint-text" class="hidden sm:block text-center text-[11px] text-slate-400 pt-1">
+                    Tip: Press letter/number keys to select and Enter to continue
+                </p>
+            </div>
+
+        </div>
+
+        <!-- 3. End / Conclusion Screen -->
+        <div id="quiz-complete" class="hidden animate-panel p-7 sm:p-10 space-y-6">
+            <div class="text-center space-y-2">
+                <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 text-2xl">
+                    <i class="fa-solid fa-check"></i>
+                </div>
+                <p id="complete-kicker" class="text-xs font-bold uppercase tracking-wider text-indigo-600">Response Recorded</p>
+                <h2 id="final-score-heading" class="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+                    Thank you!
+                </h2>
+                <p id="final-score-subtext" class="text-slate-500 text-sm sm:text-base max-w-md mx-auto">
+                    Your responses have been added to our class statistics.
+                </p>
+            </div>
+
+            <!-- Student's Own Words Conclusion Box -->
+            <div class="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3 text-start">
+                <div class="flex items-center justify-between gap-2">
+                    <label for="student-conclusion-input" id="conclusion-label" class="text-sm font-bold text-slate-800 leading-relaxed">
+                        ما رأيك الشخصي في اعتماد الذكاء الاصطناعي في خدمات التوظيف، وما هي اقتراحاتك لضمان تحقيق التوازن بين التطور التكنولوجي والحفاظ على الدور الإنساني في اختيار المترشحين؟
+                    </label>
+                    <span id="conclusion-saved-badge" class="hidden inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full shrink-0">
+                        <i class="fa-solid fa-circle-check text-[11px]"></i>
+                        <span id="conclusion-saved-text">Conclusion saved!</span>
+                    </span>
+                </div>
+                <textarea id="student-conclusion-input" rows="4" maxlength="1000"
+                    oninput="updateConclusionCharCount()"
+                    placeholder="Write a brief conclusion or your main takeaway from this survey..."
+                    class="w-full rounded-xl border-2 border-slate-200 bg-white p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none transition-all resize-none"></textarea>
+                <div class="flex items-center justify-between gap-3">
+                    <span id="conclusion-char-count" class="text-xs text-slate-400">0 / 1000</span>
+                    <button type="button" id="save-conclusion-btn" onclick="saveStudentConclusion()"
+                        class="py-2 px-4 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer inline-flex items-center gap-1.5">
+                        <i class="fa-regular fa-pen-to-square"></i>
+                        <span id="save-conclusion-btn-text">Save Conclusion</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="pt-1 flex justify-center">
+                <button type="button" onclick="returnToStartScreen()"
+                    class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-base py-3.5 px-8 rounded-xl shadow-sm shadow-indigo-600/20 transition-all cursor-pointer">
+                    <span id="next-classmate-btn-label">Next Classmate</span>
+                    <i class="fa-solid fa-user-plus text-sm"></i>
+                </button>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Custom Confirmation Modal (No browser confirm() used) -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+        <div class="animate-panel w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-5">
+            <div class="flex items-start gap-3.5">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+                <div class="space-y-1">
+                    <h3 id="confirm-modal-title" class="font-display text-lg font-bold text-slate-900">Confirm Action</h3>
+                    <p id="confirm-modal-message" class="text-sm text-slate-500 leading-relaxed">Are you sure?</p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2.5 pt-1">
+                <button type="button" id="confirm-modal-cancel-btn" onclick="closeConfirmModal()"
+                    class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200/80 transition-colors cursor-pointer">
+                    Cancel
+                </button>
+                <button type="button" id="confirm-modal-action-btn"
+                    class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm shadow-rose-600/20 transition-colors cursor-pointer">
+                    Delete
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Survey & Statistics Logic -->
+    <script>
+        // Custom 15-question survey on traditional/e-recruitment and AI in hiring
+        // Arabic (ar) is the source language; English (en) and French (fr) translations are provided by question id.
+        const RECRUITMENT_AI_QUESTIONS = [
+            {
+                id: 'rec-ai-v3-q-1',
+                question: "ما هي صفتك الحالية؟",
+                options: [
+                    "طالب",
+                    "موظف",
+                    "عامل",
+                    "مسؤول موارد بشرية أو توظيف",
+                    "أخرى"
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-2',
+                question: "هل سبق لك استخدام منصات إلكترونية للبحث عن عمل أو الترشح لمنصب؟",
+                options: [
+                    "نعم",
+                    "لا"
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-3',
+                question: "ما الطريقة التي تراها أكثر سهولة في تقديم طلبات التوظيف؟",
+                options: [
+                    "إيداع ملف ورقي شخصيًا.",
+                    "إرسال الملف عبر البريد الإلكتروني.",
+                    "التسجيل عبر منصات التوظيف الإلكترونية.",
+                    "لا فرق بين الطرق."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-4',
+                question: "ما أهم ميزة للتوظيف الإلكتروني مقارنة بالتوظيف التقليدي؟",
+                options: [
+                    "توفير الوقت والجهد.",
+                    "تقليل التكاليف.",
+                    "سهولة الوصول إلى عروض العمل.",
+                    "سرعة معالجة ملفات المترشحين.",
+                    "جميع ما سبق."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-5',
+                question: "هل ساهم التطور التكنولوجي في تحسين خدمات التوظيف؟",
+                options: [
+                    "بدرجة كبيرة.",
+                    "بدرجة متوسطة.",
+                    "بدرجة ضعيفة.",
+                    "لم يساهم إطلاقًا"
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-6',
+                question: "في أي مرحلة يمكن أن يكون الذكاء الاصطناعي أكثر فائدة؟",
+                options: [
+                    "نشر عروض العمل.",
+                    "فرز السير الذاتية.",
+                    "تقييم مهارات المترشحين.",
+                    "إجراء المقابلات الأولية.",
+                    "جميع المراحل."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-7',
+                question: "كيف يمكن للذكاء الاصطناعي مساعدة مسؤولي التوظيف؟",
+                options: [
+                    "تسريع عملية الانتقاء.",
+                    "تحديد المترشحين الأكثر توافقًا مع المنصب.",
+                    "تقليل الأخطاء البشرية.",
+                    "تسهيل إدارة ملفات الترشح.",
+                    "جميع ما سبق."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-8',
+                question: "ما أهم فرصة يوفرها الذكاء الاصطناعي في التوظيف؟",
+                options: [
+                    "السرعة في معالجة الطلبات.",
+                    "الدقة في تحليل السير الذاتية.",
+                    "تحسين جودة الاختيار.",
+                    "تخفيض تكاليف التوظيف.",
+                    "توسيع فرص الوصول إلى المترشحين."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-9',
+                question: "هل يمكن للذكاء الاصطناعي تحقيق تكافؤ الفرص بين المترشحين؟",
+                options: [
+                    "نعم، بدرجة كبيرة.",
+                    "نعم، إلى حد ما.",
+                    "لا، لأنه قد يتضمن تحيزات.",
+                    "لا أستطيع التحديد."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-10',
+                question: "ما أكبر تحدٍّ يواجه استخدام الذكاء الاصطناعي في التوظيف؟",
+                options: [
+                    "احتمال التحيز في اختيار المترشحين.",
+                    "غياب التقييم الإنساني.",
+                    "ضعف حماية البيانات الشخصية.",
+                    "ارتفاع تكاليف التكنولوجيا.",
+                    "نقص الخبرة في استخدامها."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-11',
+                question: "هل يمكن أن يؤدي الاعتماد على الذكاء الاصطناعي إلى رفض مترشحين مؤهلين؟",
+                options: [
+                    "نعم.",
+                    "لا.",
+                    "ممكن في بعض الحالات.",
+                    "لا أستطيع التحديد."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-12',
+                question: "ما النموذج الأفضل لخدمات التوظيف مستقبلًا؟",
+                options: [
+                    "الاعتماد على الطرق التقليدية.",
+                    "الاعتماد على التكنولوجيا والذكاء الاصطناعي.",
+                    "الجمع بين التوظيف التقليدي والحديث.",
+                    "الاعتماد على الذكاء الاصطناعي مع الإشراف البشري."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-13',
+                question: "ما اقتراحك لتحسين استخدام الذكاء الاصطناعي في خدمات التوظيف؟",
+                options: [
+                    "تعزيز الرقابة البشرية.",
+                    "حماية البيانات الشخصية للمترشحين.",
+                    "تطوير دقة أنظمة الذكاء الاصطناعي.",
+                    "ضمان المساواة والشفافية.",
+                    "تكوين مسؤولي الموارد البشرية على استخدامه."
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-14',
+                question: "ما المرحلة التي كانت تمثل صعوبة أكبر في التوظيف التقليدي؟",
+                options: [
+                    "إعداد وتجميع الوثائق الورقية.",
+                    "التنقل لإيداع ملف الترشح.",
+                    "انتظار دراسة الملفات.",
+                    "صعوبة الوصول إلى عروض العمل.",
+                    "معرفة نتائج الانتقاء"
+                ]
+            },
+            {
+                id: 'rec-ai-v3-q-15',
+                question: "ما الذي لا يزال ينقص التوظيف الإلكتروني رغم تطوره؟",
+                options: [
+                    "التواصل المباشر مع مسؤولي التوظيف.",
+                    "الشفافية في دراسة الملفات.",
+                    "سهولة استخدام المنصات.",
+                    "سرعة الرد على المترشحين.",
+                    "ضمان حماية المعلومات الشخصية."
+                ]
+            }
+        ];
+
+        // Translations for the 15 survey questions in English (en) and French (fr)
+        const QUESTION_TRANSLATIONS = {
+            'rec-ai-v3-q-1': {
+                en: {
+                    question: "What is your current status?",
+                    options: [
+                        "Student",
+                        "Employee",
+                        "Worker",
+                        "HR or Recruitment Officer",
+                        "Other"
+                    ]
+                },
+                fr: {
+                    question: "Quel est votre statut actuel ?",
+                    options: [
+                        "Étudiant",
+                        "Employé",
+                        "Travailleur",
+                        "Responsable RH ou recrutement",
+                        "Autre"
+                    ]
+                }
+            },
+            'rec-ai-v3-q-2': {
+                en: {
+                    question: "Have you ever used online platforms to search for a job or apply for a position?",
+                    options: ["Yes", "No"]
+                },
+                fr: {
+                    question: "Avez-vous déjà utilisé des plateformes en ligne pour chercher un emploi ou postuler à un poste ?",
+                    options: ["Oui", "Non"]
+                }
+            },
+            'rec-ai-v3-q-3': {
+                en: {
+                    question: "Which method do you find easiest for submitting job applications?",
+                    options: [
+                        "Submitting a paper file in person.",
+                        "Sending the application via email.",
+                        "Applying through online recruitment platforms.",
+                        "No difference between the methods."
+                    ]
+                },
+                fr: {
+                    question: "Quelle méthode trouvez-vous la plus simple pour soumettre une candidature ?",
+                    options: [
+                        "Déposer un dossier papier en personne.",
+                        "Envoyer le dossier par e-mail.",
+                        "S'inscrire sur des plateformes de recrutement en ligne.",
+                        "Aucune différence entre les méthodes."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-4': {
+                en: {
+                    question: "What is the most important advantage of e-recruitment compared to traditional hiring?",
+                    options: [
+                        "Saving time and effort.",
+                        "Reducing costs.",
+                        "Easy access to job offers.",
+                        "Fast processing of candidate files.",
+                        "All of the above."
+                    ]
+                },
+                fr: {
+                    question: "Quel est le principal avantage du recrutement électronique par rapport au recrutement traditionnel ?",
+                    options: [
+                        "Gain de temps et d'effort.",
+                        "Réduction des coûts.",
+                        "Accès facile aux offres d'emploi.",
+                        "Traitement rapide des dossiers des candidats.",
+                        "Toutes ces réponses."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-5': {
+                en: {
+                    question: "Has technological advancement contributed to improving recruitment services?",
+                    options: [
+                        "To a great extent.",
+                        "To a moderate extent.",
+                        "To a small extent.",
+                        "Did not contribute at all."
+                    ]
+                },
+                fr: {
+                    question: "Le progrès technologique a-t-il contribué à améliorer les services de recrutement ?",
+                    options: [
+                        "Dans une large mesure.",
+                        "Dans une mesure moyenne.",
+                        "Dans une faible mesure.",
+                        "N'a pas du tout contribué."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-6': {
+                en: {
+                    question: "At which stage can artificial intelligence be most useful?",
+                    options: [
+                        "Posting job offers.",
+                        "Screening resumes.",
+                        "Evaluating candidate skills.",
+                        "Conducting initial interviews.",
+                        "All stages."
+                    ]
+                },
+                fr: {
+                    question: "À quelle étape l'intelligence artificielle peut-elle être la plus utile ?",
+                    options: [
+                        "La publication des offres d'emploi.",
+                        "Le tri des CV.",
+                        "L'évaluation des compétences des candidats.",
+                        "La conduite des entretiens initiaux.",
+                        "Toutes les étapes."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-7': {
+                en: {
+                    question: "How can artificial intelligence help recruitment officers?",
+                    options: [
+                        "Speeding up the selection process.",
+                        "Identifying candidates best suited for the role.",
+                        "Reducing human errors.",
+                        "Facilitating application file management.",
+                        "All of the above."
+                    ]
+                },
+                fr: {
+                    question: "Comment l'intelligence artificielle peut-elle aider les responsables du recrutement ?",
+                    options: [
+                        "Accélérer le processus de sélection.",
+                        "Identifier les candidats les plus adaptés au poste.",
+                        "Réduire les erreurs humaines.",
+                        "Faciliter la gestion des dossiers de candidature.",
+                        "Toutes ces réponses."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-8': {
+                en: {
+                    question: "What is the most important opportunity artificial intelligence provides in recruitment?",
+                    options: [
+                        "Speed in processing applications.",
+                        "Accuracy in analyzing resumes.",
+                        "Improving selection quality.",
+                        "Reducing recruitment costs.",
+                        "Expanding access to candidates."
+                    ]
+                },
+                fr: {
+                    question: "Quelle est la principale opportunité offerte par l'intelligence artificielle dans le recrutement ?",
+                    options: [
+                        "La rapidité de traitement des candidatures.",
+                        "La précision dans l'analyse des CV.",
+                        "L'amélioration de la qualité de sélection.",
+                        "La réduction des coûts de recrutement.",
+                        "L'élargissement de l'accès aux candidats."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-9': {
+                en: {
+                    question: "Can artificial intelligence achieve equal opportunities among candidates?",
+                    options: [
+                        "Yes, to a great extent.",
+                        "Yes, to some extent.",
+                        "No, because it may include biases.",
+                        "I cannot determine."
+                    ]
+                },
+                fr: {
+                    question: "L'intelligence artificielle peut-elle garantir l'égalité des chances entre les candidats ?",
+                    options: [
+                        "Oui, dans une large mesure.",
+                        "Oui, dans une certaine mesure.",
+                        "Non, car elle peut comporter des biais.",
+                        "Je ne peux pas me prononcer."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-10': {
+                en: {
+                    question: "What is the biggest challenge facing the use of artificial intelligence in recruitment?",
+                    options: [
+                        "Potential bias in candidate selection.",
+                        "Lack of human evaluation.",
+                        "Weak protection of personal data.",
+                        "High technology costs.",
+                        "Lack of expertise in using it."
+                    ]
+                },
+                fr: {
+                    question: "Quel est le plus grand défi lié à l'utilisation de l'intelligence artificielle dans le recrutement ?",
+                    options: [
+                        "Le risque de biais dans la sélection des candidats.",
+                        "L'absence d'évaluation humaine.",
+                        "La faible protection des données personnelles.",
+                        "Le coût élevé de la technologie.",
+                        "Le manque d'expertise pour l'utiliser."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-11': {
+                en: {
+                    question: "Can relying on artificial intelligence lead to rejecting qualified candidates?",
+                    options: [
+                        "Yes.",
+                        "No.",
+                        "Possible in some cases.",
+                        "I cannot determine."
+                    ]
+                },
+                fr: {
+                    question: "Le recours à l'intelligence artificielle peut-il entraîner le rejet de candidats qualifiés ?",
+                    options: [
+                        "Oui.",
+                        "Non.",
+                        "Possible dans certains cas.",
+                        "Je ne peux pas me prononcer."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-12': {
+                en: {
+                    question: "What is the best model for future recruitment services?",
+                    options: [
+                        "Relying on traditional methods.",
+                        "Relying on technology and artificial intelligence.",
+                        "Combining traditional and modern recruitment.",
+                        "Relying on artificial intelligence with human supervision."
+                    ]
+                },
+                fr: {
+                    question: "Quel est le meilleur modèle pour les services de recrutement à l'avenir ?",
+                    options: [
+                        "S'appuyer sur les méthodes traditionnelles.",
+                        "S'appuyer sur la technologie et l'intelligence artificielle.",
+                        "Combiner le recrutement traditionnel et moderne.",
+                        "S'appuyer sur l'intelligence artificielle avec supervision humaine."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-13': {
+                en: {
+                    question: "What is your suggestion to improve the use of artificial intelligence in recruitment services?",
+                    options: [
+                        "Strengthening human oversight.",
+                        "Protecting candidates' personal data.",
+                        "Improving the accuracy of AI systems.",
+                        "Ensuring equality and transparency.",
+                        "Training HR officers on how to use it."
+                    ]
+                },
+                fr: {
+                    question: "Quelle est votre suggestion pour améliorer l'utilisation de l'intelligence artificielle dans le recrutement ?",
+                    options: [
+                        "Renforcer le contrôle humain.",
+                        "Protéger les données personnelles des candidats.",
+                        "Améliorer la précision des systèmes d'IA.",
+                        "Garantir l'égalité et la transparence.",
+                        "Former les responsables RH à son utilisation."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-14': {
+                en: {
+                    question: "Which stage represented the greatest difficulty in traditional recruitment?",
+                    options: [
+                        "Preparing and gathering paper documents.",
+                        "Traveling to submit the application file.",
+                        "Waiting for applications to be reviewed.",
+                        "Difficulty accessing job offers.",
+                        "Finding out the selection results."
+                    ]
+                },
+                fr: {
+                    question: "Quelle étape représentait la plus grande difficulté dans le recrutement traditionnel ?",
+                    options: [
+                        "Préparer et rassembler les documents papier.",
+                        "Se déplacer pour déposer le dossier de candidature.",
+                        "Attendre l'étude des dossiers.",
+                        "La difficulté d'accès aux offres d'emploi.",
+                        "Connaître les résultats de la sélection."
+                    ]
+                }
+            },
+            'rec-ai-v3-q-15': {
+                en: {
+                    question: "What is still lacking in e-recruitment despite its development?",
+                    options: [
+                        "Direct communication with recruitment officers.",
+                        "Transparency in reviewing applications.",
+                        "Ease of use of platforms.",
+                        "Speed of response to candidates.",
+                        "Ensuring personal information protection."
+                    ]
+                },
+                fr: {
+                    question: "Qu'est-ce qui manque encore au recrutement électronique malgré son évolution ?",
+                    options: [
+                        "La communication directe avec les recruteurs.",
+                        "La transparence dans l'étude des dossiers.",
+                        "La facilité d'utilisation des plateformes.",
+                        "La rapidité de réponse aux candidats.",
+                        "La garantie de protection des informations personnelles."
+                    ]
+                }
+            }
+        };
+
+        // Return a question object localized to the active (or specified) language
+        function getLocalizedQuestion(q, lang = appSettings.lang) {
+            if (!q) return { id: '', question: '', options: [] };
+            if (lang === 'ar') {
+                return {
+                    ...q,
+                    question: q.question,
+                    options: [...(q.options || [])]
+                };
+            }
+            const tr = QUESTION_TRANSLATIONS[q.id]?.[lang];
+            if (!tr) {
+                return {
+                    ...q,
+                    question: q.question,
+                    options: [...(q.options || [])]
+                };
+            }
+            const localizedOptions = (q.options || []).map((origOpt, idx) =>
+                idx < tr.options.length ? tr.options[idx] : origOpt
+            );
+            return {
+                ...q,
+                question: tr.question || q.question,
+                options: localizedOptions
+            };
+        }
+
+        function getDefaultQuestionsForLang() {
+            return JSON.parse(JSON.stringify(RECRUITMENT_AI_QUESTIONS));
+        }
+
+        const STORAGE_KEY = 'class_survey_participants_v1';
+        const QUESTIONS_STORAGE_KEY = 'class_survey_questions_v3_rec_ai';
+        const SETTINGS_STORAGE_KEY = 'class_survey_settings_v1';
+
+        const TRANSLATIONS = {
+            en: {
+                defaultTitle: 'Class Presentation Survey',
+                soundOn: 'Sound On',
+                muted: 'Muted',
+                dark: 'Dark',
+                light: 'Light',
+                startBadge: 'Live Class Statistics',
+                startHeading: 'Share your perspective with the class',
+                startSubheading: 'Enter your name below to add your responses to our live presentation statistics.',
+                adminBtn: 'Admin',
+                nameLabel: 'Your Name',
+                namePlaceholder: 'Type your name...',
+                startBtn: 'Start Survey',
+                duplicateWarning: 'This name has already submitted responses and cannot participate again.',
+                catchupTitle: (name) => `${name} already submitted responses`,
+                catchupDesc: (n) => `${n} new ${n === 1 ? 'question has' : 'questions have'} been added since they finished.`,
+                catchupBtn: 'Answer New',
+                questionHint: (n) => `${n} survey ${n === 1 ? 'question' : 'questions'} • No right or wrong answers`,
+                adminHeading: 'Statistics & Admin Panel',
+                adminSubtitleLocked: 'Enter admin PIN to view live statistics, respondents, and survey questions.',
+                adminSubtitleUnlocked: 'View live statistics, respondents, and survey questions.',
+                backBtn: 'Back',
+                adminPinLabel: 'Admin PIN',
+                adminPinPlaceholder: 'Enter admin PIN...',
+                unlockBtn: 'Unlock',
+                incorrectPin: 'Incorrect PIN.',
+                statRespondents: 'Respondents',
+                statVotes: 'Total Votes',
+                statAvgTime: 'Avg Completion Time',
+                tabStats: 'Statistics',
+                tabStudents: 'Respondents',
+                tabQuestions: 'Questions',
+                tabSettings: 'Settings',
+                livePollHeading: 'Live Poll Breakdown',
+                chartBar: 'Bar Graph',
+                chartPie: 'Pie Graph',
+                graphCardLabel: 'Statistics Graph',
+                noGraphData: 'No survey questions or votes available to plot yet.',
+                exportExcel: 'Export Excel',
+                filterAll: 'All',
+                filterCompleted: 'Completed',
+                filterInProgress: 'In Progress',
+                clearList: 'Clear List',
+                addQuestionHeading: 'Add a Survey Question',
+                resetSamples: 'Reset Samples',
+                activeQuestionsLabel: 'Active Survey Questions',
+                questionInputPlaceholder: 'Type your survey question here...',
+                choicePlaceholder: (num) => `Choice ${num}`,
+                removeChoiceTitle: 'Remove choice',
+                deleteQuestionTitle: 'Delete question',
+                removeRespondentTitle: 'Remove respondent',
+                addChoiceBtn: 'Add Choice',
+                saveQuestionBtn: 'Save Question',
+                settingTitleLabel: 'Presentation / Survey Title',
+                settingTitlePlaceholder: 'e.g., Class Screen-Time Habits',
+                settingShuffleLabel: 'Shuffle Question Order',
+                settingShuffleDesc: 'Randomize question order for each classmate.',
+                settingPrivacyLabel: 'Projector Privacy Mode',
+                settingPrivacyDesc: 'Hide individual respondent choices & conclusions on screen.',
+                settingPinLabel: 'Change Admin PIN',
+                settingPinDesc: 'Set a custom PIN (at least 4 digits).',
+                savedMsg: 'Saved!',
+                saveSettingsBtn: 'Save Settings',
+                modalCancel: 'Cancel',
+                modalDelete: 'Delete',
+                confirmRemoveTitle: 'Remove Respondent?',
+                confirmRemoveMsg: (name) => `Remove "${name}" and their responses from the survey records?`,
+                confirmRemoveAction: 'Remove',
+                confirmClearTitle: 'Clear All Respondents?',
+                confirmClearMsg: (n) => `This will permanently delete all ${n} respondent ${n === 1 ? 'record' : 'records'}, poll votes, and conclusions.`,
+                confirmClearAction: 'Clear All',
+                questionProgress: (curr, total) => `Question ${curr} of ${total}`,
+                nextQuestion: 'Next Question',
+                submitSurvey: 'Submit Survey',
+                keyboardHint: 'Tip: Press number keys (1–9) to select and Enter to continue',
+                responseRecorded: 'Response Recorded',
+                thankYouName: (name) => `Thank you, ${name}!`,
+                recordedSummary: (count, sec) => `Recorded ${count} ${count === 1 ? 'response' : 'responses'} in ${sec}s. Pass the screen to the next classmate!`,
+                recordedCatchup: (count) => `Your ${count} new ${count === 1 ? 'response has' : 'responses have'} been added to our class statistics.`,
+                conclusionLabel: 'What is your personal opinion on adopting artificial intelligence in recruitment services, and what are your suggestions to ensure a balance between technological progress and preserving the human role in candidate selection?',
+                conclusionPlaceholder: 'Write your personal opinion and suggestions here...',
+                conclusionSaved: 'Conclusion saved!',
+                saveConclusion: 'Save Conclusion',
+                updatedConclusion: 'Updated',
+                nextClassmate: 'Next Classmate',
+                topBadge: 'Top',
+                votesLabel: (v) => `${v} ${v === 1 ? 'vote' : 'votes'}`,
+                completedBadge: (n) => `${n} ${n === 1 ? 'response' : 'responses'}`,
+                inProgressBadge: 'In progress',
+                hiddenPrivacyBadge: 'Hidden (Privacy Mode)',
+                noConclusionText: 'No written conclusion',
+                noRespondentsYet: 'No classmates have submitted survey responses yet.',
+                noQuestionsConfigured: 'No survey questions configured yet.',
+                emptyFilterMessages: {
+                    all: 'No classmates have entered the survey yet.',
+                    completed: 'No completed responses yet.',
+                    inprogress: 'No responses currently in progress.'
+                }
+            },
+            fr: {
+                defaultTitle: 'Sondage & Statistiques de Classe',
+                soundOn: 'Son activé',
+                muted: 'Muet',
+                dark: 'Sombre',
+                light: 'Clair',
+                startBadge: 'Statistiques en direct',
+                startHeading: 'Partagez votre avis avec la classe',
+                startSubheading: 'Entrez votre nom ci-dessous pour ajouter vos réponses aux statistiques de présentation.',
+                adminBtn: 'Admin',
+                nameLabel: 'Votre nom',
+                namePlaceholder: 'Tapez votre nom...',
+                startBtn: 'Commencer',
+                duplicateWarning: 'Ce nom a déjà envoyé des réponses et ne peut pas participer à nouveau.',
+                catchupTitle: (name) => `${name} a déjà envoyé des réponses`,
+                catchupDesc: (n) => `${n} nouvelle${n === 1 ? ' question a été ajoutée' : 's questions ont été ajoutées'} depuis sa participation.`,
+                catchupBtn: 'Répondre aux nouvelles',
+                questionHint: (n) => `${n} ${n === 1 ? 'question' : 'questions'} • Aucune bonne ou mauvaise réponse`,
+                adminHeading: 'Statistiques & Administration',
+                adminSubtitleLocked: 'Entrez le code PIN administrateur pour voir les statistiques et gérer le sondage.',
+                adminSubtitleUnlocked: 'Consultez les statistiques en direct, les participants et les questions.',
+                backBtn: 'Retour',
+                adminPinLabel: 'Code PIN Admin',
+                adminPinPlaceholder: 'Entrez le code PIN...',
+                unlockBtn: 'Déverrouiller',
+                incorrectPin: 'Code PIN incorrect.',
+                statRespondents: 'Participants',
+                statVotes: 'Total des votes',
+                statAvgTime: 'Temps moyen',
+                tabStats: 'Statistiques',
+                tabStudents: 'Participants',
+                tabQuestions: 'Questions',
+                tabSettings: 'Paramètres',
+                livePollHeading: 'Résultats du sondage en direct',
+                chartBar: 'Graphique barres',
+                chartPie: 'Graphique circulaire',
+                graphCardLabel: 'Graphique statistique',
+                noGraphData: 'Aucune question ou vote disponible pour tracer le graphique.',
+                exportExcel: 'Exporter Excel',
+                filterAll: 'Tous',
+                filterCompleted: 'Terminés',
+                filterInProgress: 'En cours',
+                clearList: 'Tout effacer',
+                addQuestionHeading: 'Ajouter une question au sondage',
+                resetSamples: 'Réinitialiser',
+                activeQuestionsLabel: 'Questions actives du sondage',
+                questionInputPlaceholder: 'Écrivez votre question de sondage ici...',
+                choicePlaceholder: (num) => `Choix ${num}`,
+                removeChoiceTitle: 'Supprimer ce choix',
+                deleteQuestionTitle: 'Supprimer la question',
+                removeRespondentTitle: 'Retirer le participant',
+                addChoiceBtn: 'Ajouter un choix',
+                saveQuestionBtn: 'Enregistrer',
+                settingTitleLabel: 'Titre de la présentation / du sondage',
+                settingTitlePlaceholder: 'Ex. : Temps d’écran en classe',
+                settingShuffleLabel: 'Mélanger l’ordre des questions',
+                settingShuffleDesc: 'Ordre aléatoire des questions pour chaque camarade.',
+                settingPrivacyLabel: 'Mode confidentialité projecteur',
+                settingPrivacyDesc: 'Masquer les choix individuels et conclusions à l’écran.',
+                settingPinLabel: 'Modifier le code PIN Admin',
+                settingPinDesc: 'Choisissez un code PIN (au moins 4 chiffres).',
+                savedMsg: 'Enregistré !',
+                saveSettingsBtn: 'Enregistrer les paramètres',
+                modalCancel: 'Annuler',
+                modalDelete: 'Supprimer',
+                confirmRemoveTitle: 'Retirer ce participant ?',
+                confirmRemoveMsg: (name) => `Supprimer « ${name} » et ses réponses de l’historique du sondage ?`,
+                confirmRemoveAction: 'Retirer',
+                confirmClearTitle: 'Effacer tous les participants ?',
+                confirmClearMsg: (n) => `Cela supprimera définitivement ${n} ${n === 1 ? 'participation' : 'participations'}, les votes et les conclusions.`,
+                confirmClearAction: 'Tout effacer',
+                questionProgress: (curr, total) => `Question ${curr} sur ${total}`,
+                nextQuestion: 'Question suivante',
+                submitSurvey: 'Envoyer mes réponses',
+                keyboardHint: 'Astuce : Utilisez les touches 1–9 pour choisir et Entrée pour continuer',
+                responseRecorded: 'Réponse enregistrée',
+                thankYouName: (name) => `Merci, ${name} !`,
+                recordedSummary: (count, sec) => `${count} ${count === 1 ? 'réponse enregistrée' : 'réponses enregistrées'} en ${sec}s. Passez l’écran au camarade suivant !`,
+                recordedCatchup: (count) => `Vos ${count} nouvelles réponses ont été ajoutées aux statistiques de la classe.`,
+                conclusionLabel: 'Quelle est votre opinion personnelle sur l’adoption de l’intelligence artificielle dans les services de recrutement, et quelles sont vos suggestions pour garantir un équilibre entre le progrès technologique et le maintien du rôle humain dans la sélection des candidats ?',
+                conclusionPlaceholder: 'Rédigez votre avis personnel et vos suggestions ici...',
+                conclusionSaved: 'Conclusion enregistrée !',
+                saveConclusion: 'Enregistrer',
+                updatedConclusion: 'Mis à jour',
+                nextClassmate: 'Camarade suivant',
+                topBadge: 'En tête',
+                votesLabel: (v) => `${v} ${v === 1 ? 'vote' : 'votes'}`,
+                completedBadge: (n) => `${n} ${n === 1 ? 'réponse' : 'réponses'}`,
+                inProgressBadge: 'En cours',
+                hiddenPrivacyBadge: 'Masqué (Confidentialité)',
+                noConclusionText: 'Aucune conclusion écrite',
+                noRespondentsYet: 'Aucun camarade n’a encore soumis de réponses.',
+                noQuestionsConfigured: 'Aucune question de sondage configurée.',
+                emptyFilterMessages: {
+                    all: 'Aucun camarade n’a encore commencé le sondage.',
+                    completed: 'Aucune réponse terminée pour le moment.',
+                    inprogress: 'Aucune réponse en cours.'
+                }
+            },
+            ar: {
+                defaultTitle: 'استطلاع وإحصائيات القسم',
+                soundOn: 'الصوت مفعل',
+                muted: 'صامت',
+                dark: 'داكن',
+                light: 'فاتح',
+                startBadge: 'إحصائيات مباشرة',
+                startHeading: 'شارك رأيك مع زملائك في القسم',
+                startSubheading: 'أدخل اسمك أدناه لإضافة إجاباتك إلى إحصائيات العرض التقديمي.',
+                adminBtn: 'الإدارة',
+                nameLabel: 'الاسم الكامل',
+                namePlaceholder: 'اكتب اسمك هنا...',
+                startBtn: 'بدء الاستطلاع',
+                duplicateWarning: 'هذا الاسم أرسل إجاباته مسبقاً ولا يمكنه المشاركة مرة أخرى.',
+                catchupTitle: (name) => `أرسل ${name} إجاباته مسبقاً`,
+                catchupDesc: (n) => `تمت إضافة ${n} أسئلة جديدة منذ مشاركته السابقة.`,
+                catchupBtn: 'أجب عن الجديدة',
+                questionHint: (n) => `${n} أسئلة استطلاعية • لا توجد إجابة صحيحة أو خاطئة`,
+                adminHeading: 'لوحة الإحصائيات والإدارة',
+                adminSubtitleLocked: 'أدخل رمز PIN الخاص بالمشرف لعرض الإحصائيات وإدارة الأسئلة.',
+                adminSubtitleUnlocked: 'عرض الإحصائيات المباشرة والمشاركين وأسئلة الاستطلاع.',
+                backBtn: 'رجوع',
+                adminPinLabel: 'رمز PIN للمشرف',
+                adminPinPlaceholder: 'أدخل رمز PIN...',
+                unlockBtn: 'فتح اللوحة',
+                incorrectPin: 'رمز PIN غير صحيح.',
+                statRespondents: 'المشاركون',
+                statVotes: 'إجمالي الأصوات',
+                statAvgTime: 'متوسط الوقت',
+                tabStats: 'الإحصائيات',
+                tabStudents: 'المشاركون',
+                tabQuestions: 'الأسئلة',
+                tabSettings: 'الإعدادات',
+                livePollHeading: 'نتائج الاستطلاع المباشرة',
+                chartBar: 'رسم بياني أعمدة',
+                chartPie: 'رسم بياني دائري',
+                graphCardLabel: 'الرسم البياني الإحصائي',
+                noGraphData: 'لا توجد أسئلة أو أصوات كافية لعرض الرسم البياني حالياً.',
+                exportExcel: 'تصدير Excel',
+                filterAll: 'الكل',
+                filterCompleted: 'مكتمل',
+                filterInProgress: 'قيد الإجابة',
+                clearList: 'مسح القائمة',
+                addQuestionHeading: 'إضافة سؤال استطلاعي',
+                resetSamples: 'استعادة الأمثلة',
+                activeQuestionsLabel: 'الأسئلة الاستطلاعية النشطة',
+                questionInputPlaceholder: 'اكتب سؤال الاستطلاع هنا...',
+                choicePlaceholder: (num) => `الخيار ${num}`,
+                removeChoiceTitle: 'حذف هذا الخيار',
+                deleteQuestionTitle: 'حذف السؤال',
+                removeRespondentTitle: 'حذف المشارك',
+                addChoiceBtn: 'إضافة خيار',
+                saveQuestionBtn: 'حفظ السؤال',
+                settingTitleLabel: 'عنوان العرض / الاستطلاع',
+                settingTitlePlaceholder: 'مثال: عادات استخدام الشاشات في القسم',
+                settingShuffleLabel: 'خلط ترتيب الأسئلة',
+                settingShuffleDesc: 'تغيير ترتيب الأسئلة عشوائياً لكل مشارك.',
+                settingPrivacyLabel: 'وضع خصوصية العرض',
+                settingPrivacyDesc: 'إخفاء اختيارات المشاركين الفردية واستنتاجاتهم على الشاشة.',
+                settingPinLabel: 'تغيير رمز PIN للمشرف',
+                settingPinDesc: 'تعيين رمز PIN مخصص (4 أرقام على الأقل).',
+                savedMsg: 'تم الحفظ!',
+                saveSettingsBtn: 'حفظ الإعدادات',
+                modalCancel: 'إلغاء',
+                modalDelete: 'حذف',
+                confirmRemoveTitle: 'حذف المشارك؟',
+                confirmRemoveMsg: (name) => `هل تريد حذف "${name}" وجميع إجاباته من سجلات الاستطلاع؟`,
+                confirmRemoveAction: 'حذف',
+                confirmClearTitle: 'مسح جميع المشاركين؟',
+                confirmClearMsg: (n) => `سيؤدي هذا إلى حذف ${n} مشاركات وأصوات الاستطلاع والاستنتاجات نهائياً.`,
+                confirmClearAction: 'مسح الكل',
+                questionProgress: (curr, total) => `السؤال ${curr} من ${total}`,
+                nextQuestion: 'السؤال التالي',
+                submitSurvey: 'إرسال الإجابات',
+                keyboardHint: 'تلميح: اضغط على الأرقام (1–9) للاختيار و Enter للمتابعة',
+                responseRecorded: 'تم تسجيل مشاركتك',
+                thankYouName: (name) => `شكراً لك، ${name}!`,
+                recordedSummary: (count, sec) => `تم تسجيل ${count} إجابات خلال ${sec} ثانية. مرّر الجهاز للزميل التالي!`,
+                recordedCatchup: (count) => `تمت إضافة ${count} إجابات جديدة إلى إحصائيات القسم.`,
+                conclusionLabel: 'ما رأيك الشخصي في اعتماد الذكاء الاصطناعي في خدمات التوظيف، وما هي اقتراحاتك لضمان تحقيق التوازن بين التطور التكنولوجي والحفاظ على الدور الإنساني في اختيار المترشحين؟',
+                conclusionPlaceholder: 'اكتب رأيك الشخصي واقتراحاتك هنا...',
+                conclusionSaved: 'تم حفظ الاستنتاج!',
+                saveConclusion: 'حفظ الاستنتاج',
+                updatedConclusion: 'تم التحديث',
+                nextClassmate: 'الزميل التالي',
+                topBadge: 'الأعلى',
+                votesLabel: (v) => `${v} صوت`,
+                completedBadge: (n) => `${n} إجابات`,
+                inProgressBadge: 'قيد الإجابة',
+                hiddenPrivacyBadge: 'مخفي (وضع الخصوصية)',
+                noConclusionText: 'لا يوجد استنتاج مكتوب',
+                noRespondentsYet: 'لم يقم أي زميل بإرسال إجابات الاستطلاع بعد.',
+                noQuestionsConfigured: 'لا توجد أسئلة استطلاعية مضافة بعد.',
+                emptyFilterMessages: {
+                    all: 'لم يدخل أي زميل إلى الاستطلاع بعد.',
+                    completed: 'لا توجد مشاركات مكتملة بعد.',
+                    inprogress: 'لا توجد مشاركات قيد الإجابة حالياً.'
+                }
+            }
+        };
+
+        // Default settings
+        let appSettings = {
+            lang: 'en',
+            quizTitle: 'Class Presentation Survey',
+            shuffleQuestions: true,
+            privacyMode: false,
+            adminPin: '1234',
+            soundEnabled: true,
+            darkTheme: false
+        };
+
+        // Application state
+        let questions = [];
+        let activeSessionQuestions = [];
+        let sessionChoices = [];
+        let participants = [];
+        let isAdminUnlocked = false;
+        let currentAdminTab = 'stats';
+        let chartMode = 'bar';
+        let selectedGraphQuestionId = null;
+        let studentFilterMode = 'all';
+        let currentParticipantId = null;
+        let currentStudentName = '';
+        let isCatchupSession = false;
+        let currentQuestionIndex = 0;
+        let selectedOptionIndex = null;
+        let studentStartTime = 0;
+        let draftChoiceCount = 4;
+
+        // DOM Elements
+        const appBody = document.getElementById('app-body');
+        const mainCard = document.getElementById('main-card');
+        const customQuizTitleDisplay = document.getElementById('custom-quiz-title-display');
+        const startHeading = document.getElementById('start-heading');
+        const startScreen = document.getElementById('start-screen');
+        const studentNameInput = document.getElementById('student-name-input');
+        const startQuizBtn = document.getElementById('start-quiz-btn');
+        const duplicateNameWarning = document.getElementById('duplicate-name-warning');
+        const catchupOfferBox = document.getElementById('catchup-offer-box');
+        const catchupOfferTitle = document.getElementById('catchup-offer-title');
+        const catchupOfferDesc = document.getElementById('catchup-offer-desc');
+        const catchupNewCount = document.getElementById('catchup-new-count');
+        const startQuestionCountHint = document.getElementById('start-question-count-hint');
+
+        const adminScreen = document.getElementById('admin-screen');
+        const adminSubtitle = document.getElementById('admin-subtitle');
+        const adminPinForm = document.getElementById('admin-pin-form');
+        const adminPinInput = document.getElementById('admin-pin-input');
+        const adminPinError = document.getElementById('admin-pin-error');
+        const adminDashboardSection = document.getElementById('admin-dashboard-section');
+        const classmateCount = document.getElementById('classmate-count');
+        const adminQuestionCount = document.getElementById('admin-question-count');
+        const clearListBtn = document.getElementById('clear-list-btn');
+        const exportExcelBtn = document.getElementById('export-excel-btn');
+        const exportCsvBtn = document.getElementById('export-csv-btn');
+        const surveyStatsContainer = document.getElementById('survey-stats-container');
+        const classmatesListContainer = document.getElementById('classmates-list-container');
+        const choiceInputsContainer = document.getElementById('choice-inputs-container');
+        const adminQuestionsList = document.getElementById('admin-questions-list');
+
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmModalTitle = document.getElementById('confirm-modal-title');
+        const confirmModalMessage = document.getElementById('confirm-modal-message');
+        const confirmModalActionBtn = document.getElementById('confirm-modal-action-btn');
+
+        const quizHeader = document.getElementById('quiz-header');
+        const questionCounter = document.getElementById('question-counter');
+        const activeStudentNameText = document.getElementById('active-student-name-text');
+        const progressBarFill = document.getElementById('progress-bar-fill');
+
+        const quizBody = document.getElementById('quiz-body');
+        const questionText = document.getElementById('question-text');
+        const optionsContainer = document.getElementById('options-container');
+        const confirmBtn = document.getElementById('confirm-btn');
+        const confirmBtnLabel = document.getElementById('confirm-btn-label');
+
+        const quizComplete = document.getElementById('quiz-complete');
+        const finalScoreHeading = document.getElementById('final-score-heading');
+        const finalScoreSubtext = document.getElementById('final-score-subtext');
+        const studentConclusionInput = document.getElementById('student-conclusion-input');
+        const conclusionCharCount = document.getElementById('conclusion-char-count');
+        const conclusionSavedBadge = document.getElementById('conclusion-saved-badge');
+
+        function t() {
+            return TRANSLATIONS[appSettings.lang] || TRANSLATIONS.en;
+        }
+
+        // Synthesized Sound Effects via Tone.js (zero external files needed)
+        function playSoundEffect(type) {
+            if (!appSettings.soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                const synth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.01, decay: 0.12, sustain: 0, release: 0.15 }
+                }).toDestination();
+                synth.volume.value = -10;
+
+                if (type === 'select') {
+                    synth.triggerAttackRelease('C5', '32n');
+                } else if (type === 'finish') {
+                    synth.triggerAttackRelease('C5', '16n');
+                    setTimeout(() => synth.triggerAttackRelease('E5', '16n'), 80);
+                    setTimeout(() => synth.triggerAttackRelease('G5', '12n'), 160);
+                }
+            } catch (err) {
+                // Ignore audio context autoplay restrictions
+            }
+        }
+
+        // Switch active language (EN / FR / AR)
+        function setLanguage(lang) {
+            if (!TRANSLATIONS[lang] || appSettings.lang === lang) return;
+            const prevLang = appSettings.lang;
+            appSettings.lang = lang;
+
+            // If user hasn't customized the title, translate the default title automatically
+            const prevDefaultTitle = (TRANSLATIONS[prevLang] || TRANSLATIONS.en).defaultTitle;
+            if (!appSettings.quizTitle || appSettings.quizTitle === prevDefaultTitle) {
+                appSettings.quizTitle = TRANSLATIONS[lang].defaultTitle;
+            }
+
+            saveSettings();
+            applyLanguageUI();
+            playSoundEffect('select');
+        }
+
+        function applyLanguageUI() {
+            const lang = appSettings.lang;
+            const dict = t();
+            const isRtl = lang === 'ar';
+
+            document.documentElement.lang = lang;
+            document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+            appBody.classList.toggle('rtl-mode', isRtl);
+
+            // Highlight active language button
+            ['en', 'fr', 'ar'].forEach(code => {
+                const btn = document.getElementById(`lang-btn-${code}`);
+                if (!btn) return;
+                if (code === lang) {
+                    btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-600 text-white transition-colors cursor-pointer';
+                } else {
+                    btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer';
+                }
+            });
+
+            customQuizTitleDisplay.textContent = appSettings.quizTitle || dict.defaultTitle;
+            document.getElementById('start-badge-text').textContent = dict.startBadge;
+            startHeading.textContent = dict.startHeading;
+            document.getElementById('start-subheading').textContent = dict.startSubheading;
+            document.getElementById('admin-btn-label').textContent = dict.adminBtn;
+            document.getElementById('name-label').textContent = dict.nameLabel;
+            studentNameInput.placeholder = dict.namePlaceholder;
+            document.getElementById('start-btn-label').textContent = dict.startBtn;
+            duplicateNameWarning.textContent = dict.duplicateWarning;
+            document.getElementById('catchup-btn-label').textContent = dict.catchupBtn;
+            updateQuestionCountDisplays();
+
+            document.getElementById('admin-heading').textContent = dict.adminHeading;
+            adminSubtitle.textContent = isAdminUnlocked ? dict.adminSubtitleUnlocked : dict.adminSubtitleLocked;
+            document.getElementById('back-btn-label').textContent = dict.backBtn;
+            document.getElementById('admin-pin-label').textContent = dict.adminPinLabel;
+            adminPinInput.placeholder = dict.adminPinPlaceholder;
+            document.getElementById('unlock-btn-label').textContent = dict.unlockBtn;
+            adminPinError.textContent = dict.incorrectPin;
+
+            document.getElementById('stat-label-respondents').textContent = dict.statRespondents;
+            document.getElementById('stat-label-votes').textContent = dict.statVotes;
+            document.getElementById('stat-label-avg-time').textContent = dict.statAvgTime;
+
+            document.getElementById('tab-label-stats').textContent = dict.tabStats;
+            document.getElementById('tab-label-students').textContent = dict.tabStudents;
+            document.getElementById('tab-label-questions').textContent = dict.tabQuestions;
+            document.getElementById('tab-label-settings').textContent = dict.tabSettings;
+
+            document.getElementById('live-poll-heading').textContent = dict.livePollHeading;
+            document.getElementById('chart-mode-bar-label').textContent = dict.chartBar;
+            document.getElementById('chart-mode-pie-label').textContent = dict.chartPie;
+            document.getElementById('graph-card-label').textContent = dict.graphCardLabel;
+            document.querySelectorAll('.export-excel-text').forEach(el => {
+                el.textContent = dict.exportExcel;
+            });
+
+            document.getElementById('filter-btn-all').textContent = dict.filterAll;
+            document.getElementById('filter-btn-completed').textContent = dict.filterCompleted;
+            document.getElementById('filter-btn-inprogress').textContent = dict.filterInProgress;
+            clearListBtn.textContent = dict.clearList;
+
+            document.getElementById('add-question-heading').textContent = dict.addQuestionHeading;
+            document.getElementById('reset-samples-btn').textContent = dict.resetSamples;
+            document.getElementById('active-questions-list-label').textContent = dict.activeQuestionsLabel;
+            document.getElementById('new-q-text').placeholder = dict.questionInputPlaceholder;
+            document.getElementById('add-choice-btn-label').textContent = dict.addChoiceBtn;
+            document.getElementById('save-question-btn-label').textContent = dict.saveQuestionBtn;
+
+            document.getElementById('setting-title-label').textContent = dict.settingTitleLabel;
+            document.getElementById('setting-quiz-title').placeholder = dict.settingTitlePlaceholder;
+            document.getElementById('setting-shuffle-label').textContent = dict.settingShuffleLabel;
+            document.getElementById('setting-shuffle-desc').textContent = dict.settingShuffleDesc;
+            document.getElementById('setting-privacy-label').textContent = dict.settingPrivacyLabel;
+            document.getElementById('setting-privacy-desc').textContent = dict.settingPrivacyDesc;
+            document.getElementById('setting-pin-label').textContent = dict.settingPinLabel;
+            document.getElementById('setting-pin-desc').textContent = dict.settingPinDesc;
+            document.getElementById('settings-saved-msg').textContent = dict.savedMsg;
+            document.getElementById('save-settings-btn').textContent = dict.saveSettingsBtn;
+
+            document.getElementById('confirm-modal-cancel-btn').textContent = dict.modalCancel;
+            if (confirmModal.classList.contains('hidden')) {
+                document.getElementById('confirm-modal-action-btn').textContent = dict.modalDelete;
+            }
+
+            document.getElementById('keyboard-hint-text').textContent = dict.keyboardHint;
+            document.getElementById('complete-kicker').textContent = dict.responseRecorded;
+            document.getElementById('conclusion-label').textContent = dict.conclusionLabel;
+            studentConclusionInput.placeholder = dict.conclusionPlaceholder;
+            document.getElementById('conclusion-saved-text').textContent = dict.conclusionSaved;
+            document.getElementById('save-conclusion-btn-text').textContent = dict.saveConclusion;
+            document.getElementById('next-classmate-btn-label').textContent = dict.nextClassmate;
+
+            applySoundUI();
+            applyThemeUI();
+            handleNameInput();
+
+            if (!quizBody.classList.contains('hidden')) {
+                questionCounter.textContent = dict.questionProgress(currentQuestionIndex + 1, activeSessionQuestions.length);
+                confirmBtnLabel.textContent = currentQuestionIndex < activeSessionQuestions.length - 1 ? dict.nextQuestion : dict.submitSurvey;
+                const prevSelected = selectedOptionIndex;
+                renderQuestion();
+                if (prevSelected !== null) {
+                    selectOption(prevSelected);
+                }
+            }
+
+            if (isAdminUnlocked) {
+                renderChoiceInputs(captureChoiceValues());
+                renderStatisticsGraph();
+                renderSurveyStatistics();
+                renderClassmatesList();
+                renderAdminQuestionsList();
+            }
+        }
+
+        // Toggle sound effects
+        function toggleSound() {
+            appSettings.soundEnabled = !appSettings.soundEnabled;
+            saveSettings();
+            applySoundUI();
+            if (appSettings.soundEnabled) playSoundEffect('select');
+        }
+
+        function applySoundUI() {
+            const icon = document.getElementById('sound-icon');
+            const label = document.getElementById('sound-label');
+            const dict = t();
+            if (appSettings.soundEnabled) {
+                icon.className = 'fa-solid fa-volume-high text-indigo-600';
+                label.textContent = dict.soundOn;
+            } else {
+                icon.className = 'fa-solid fa-volume-xmark text-slate-400';
+                label.textContent = dict.muted;
+            }
+        }
+
+        // Toggle Light / Dark presentation theme
+        function toggleTheme() {
+            appSettings.darkTheme = !appSettings.darkTheme;
+            saveSettings();
+            applyThemeUI();
+        }
+
+        function applyThemeUI() {
+            const icon = document.getElementById('theme-icon');
+            const label = document.getElementById('theme-label');
+            const dict = t();
+            if (appSettings.darkTheme) {
+                appBody.classList.add('dark-theme', 'bg-slate-950', 'text-slate-100');
+                appBody.classList.remove('bg-slate-100', 'text-slate-900');
+                mainCard.classList.add('bg-slate-900/95', 'border-slate-800', 'shadow-black/40');
+                mainCard.classList.remove('bg-white/95', 'border-slate-200/80', 'shadow-slate-200/70');
+                startHeading.classList.add('text-white');
+                startHeading.classList.remove('text-slate-900');
+                questionText.classList.add('text-white');
+                questionText.classList.remove('text-slate-900');
+                finalScoreHeading.classList.add('text-white');
+                finalScoreHeading.classList.remove('text-slate-900');
+                document.getElementById('admin-heading').classList.add('text-white');
+                document.getElementById('admin-heading').classList.remove('text-slate-900');
+                document.getElementById('glow-1').className = 'absolute -top-24 -left-24 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl transition-colors duration-500';
+                document.getElementById('glow-2').className = 'absolute -bottom-24 -right-24 w-96 h-96 bg-sky-600/20 rounded-full blur-3xl transition-colors duration-500';
+                icon.className = 'fa-solid fa-sun text-amber-400';
+                label.textContent = dict.light;
+            } else {
+                appBody.classList.remove('dark-theme', 'bg-slate-950', 'text-slate-100');
+                appBody.classList.add('bg-slate-100', 'text-slate-900');
+                mainCard.classList.remove('bg-slate-900/95', 'border-slate-800', 'shadow-black/40');
+                mainCard.classList.add('bg-white/95', 'border-slate-200/80', 'shadow-slate-200/70');
+                startHeading.classList.remove('text-white');
+                startHeading.classList.add('text-slate-900');
+                questionText.classList.remove('text-white');
+                questionText.classList.add('text-slate-900');
+                finalScoreHeading.classList.remove('text-white');
+                finalScoreHeading.classList.add('text-slate-900');
+                document.getElementById('admin-heading').classList.remove('text-white');
+                document.getElementById('admin-heading').classList.add('text-slate-900');
+                document.getElementById('glow-1').className = 'absolute -top-24 -left-24 w-96 h-96 bg-indigo-200/40 rounded-full blur-3xl transition-colors duration-500';
+                document.getElementById('glow-2').className = 'absolute -bottom-24 -right-24 w-96 h-96 bg-sky-200/40 rounded-full blur-3xl transition-colors duration-500';
+                icon.className = 'fa-solid fa-moon text-indigo-600';
+                label.textContent = dict.dark;
+            }
+        }
+
+        // Launch celebratory confetti on survey completion
+        function launchConfetti() {
+            const colors = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'];
+            for (let i = 0; i < 35; i++) {
+                const piece = document.createElement('div');
+                piece.className = 'confetti-piece';
+                piece.style.left = `${Math.random() * 100}vw`;
+                piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                piece.style.animationDuration = `${1.6 + Math.random() * 1.4}s`;
+                piece.style.animationDelay = `${Math.random() * 0.25}s`;
+                document.body.appendChild(piece);
+                setTimeout(() => piece.remove(), 3400);
+            }
+        }
+
+        // Load and save presentation settings
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+                if (raw) {
+                    appSettings = { ...appSettings, ...JSON.parse(raw) };
+                }
+            } catch (err) {
+                // Ignore storage errors
+            }
+            applyLanguageUI();
+        }
+
+        function saveSettings(syncToCloud = true) {
+            try {
+                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(appSettings));
+            } catch (err) {
+                // Ignore storage errors
+            }
+            if (syncToCloud && window.cloudSync && window.cloudSync.enabled) {
+                window.cloudSync.saveSettings(appSettings).catch(() => {});
+            }
+        }
+
+        function applyRemoteSettings(remoteSettings) {
+            if (!remoteSettings || typeof remoteSettings !== 'object') return;
+            const prevLang = appSettings.lang;
+            const prevDark = appSettings.darkTheme;
+            const prevSound = appSettings.soundEnabled;
+
+            appSettings = {
+                ...appSettings,
+                lang: remoteSettings.lang || appSettings.lang,
+                quizTitle: remoteSettings.quizTitle || appSettings.quizTitle,
+                shuffleQuestions: typeof remoteSettings.shuffleQuestions === 'boolean' ? remoteSettings.shuffleQuestions : appSettings.shuffleQuestions,
+                privacyMode: typeof remoteSettings.privacyMode === 'boolean' ? remoteSettings.privacyMode : appSettings.privacyMode,
+                adminPin: remoteSettings.adminPin || appSettings.adminPin,
+                darkTheme: prevDark,
+                soundEnabled: prevSound
+            };
+
+            saveSettings(false);
+            applyLanguageUI();
+
+            if (isAdminUnlocked && currentAdminTab === 'settings') {
+                document.getElementById('setting-quiz-title').value = appSettings.quizTitle;
+                document.getElementById('setting-shuffle-questions').checked = !!appSettings.shuffleQuestions;
+                document.getElementById('setting-privacy-mode').checked = !!appSettings.privacyMode;
+            }
+            if (prevLang !== appSettings.lang) {
+                handleNameInput();
+            }
+        }
+
+        function savePresentationSettings(event) {
+            event.preventDefault();
+            const dict = t();
+            const newTitle = document.getElementById('setting-quiz-title').value.trim();
+            const newPin = document.getElementById('setting-admin-pin').value.trim();
+            appSettings.quizTitle = newTitle || dict.defaultTitle;
+            appSettings.shuffleQuestions = document.getElementById('setting-shuffle-questions').checked;
+            appSettings.privacyMode = document.getElementById('setting-privacy-mode').checked;
+            if (newPin.length >= 4) {
+                appSettings.adminPin = newPin;
+            }
+            saveSettings(true);
+            customQuizTitleDisplay.textContent = appSettings.quizTitle;
+            if (isAdminUnlocked) {
+                renderClassmatesList();
+            }
+
+            const savedMsg = document.getElementById('settings-saved-msg');
+            savedMsg.classList.remove('opacity-0');
+            setTimeout(() => savedMsg.classList.add('opacity-0'), 1800);
+        }
+
+        // Load questions from localStorage or fall back to localized sample questions
+        function loadQuestions() {
+            try {
+                const raw = localStorage.getItem(QUESTIONS_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : null;
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    questions = parsed.map((q, idx) => ({
+                        id: q.id || `survey-q-${idx}-${Date.now()}`,
+                        question: q.question,
+                        options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['Choice 1', 'Choice 2']
+                    }));
+                } else {
+                    questions = getDefaultQuestionsForLang();
+                }
+            } catch (err) {
+                questions = getDefaultQuestionsForLang();
+            }
+            saveQuestions(false);
+            updateQuestionCountDisplays();
+        }
+
+        function saveQuestions(syncToCloud = true, previousIds = []) {
+            try {
+                localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
+            } catch (err) {
+                // Ignore storage errors
+            }
+            updateQuestionCountDisplays();
+            if (syncToCloud && window.cloudSync && window.cloudSync.enabled) {
+                window.cloudSync.syncQuestionsList(questions, previousIds).catch(() => {});
+            }
+        }
+
+        function mergeRemoteQuestions(remoteList) {
+            if (!Array.isArray(remoteList)) return;
+            if (remoteList.length === 0) {
+                if (questions.length > 0 && window.cloudSync && window.cloudSync.enabled) {
+                    window.cloudSync.syncQuestionsList(questions, []).catch(() => {});
+                }
+                return;
+            }
+
+            const orderMap = new Map(RECRUITMENT_AI_QUESTIONS.map((q, idx) => [q.id, idx]));
+            const sortedRemote = [...remoteList].sort((a, b) => {
+                const aDefault = orderMap.has(a.id);
+                const bDefault = orderMap.has(b.id);
+                if (aDefault && bDefault) return orderMap.get(a.id) - orderMap.get(b.id);
+                if (aDefault) return -1;
+                if (bDefault) return 1;
+                return (a.updatedAt || 0) - (b.updatedAt || 0);
+            });
+
+            questions = sortedRemote.map((q, idx) => ({
+                id: q.id || `survey-q-${idx}-${Date.now()}`,
+                question: q.question,
+                options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['Choice 1', 'Choice 2']
+            }));
+
+            try {
+                localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
+            } catch (err) {
+                // Ignore storage errors
+            }
+            updateQuestionCountDisplays();
+            handleNameInput();
+
+            if (isAdminUnlocked) {
+                renderAdminQuestionsList();
+                renderSurveyStatistics();
+            }
+        }
+
+        function updateQuestionCountDisplays() {
+            const count = questions.length;
+            startQuestionCountHint.textContent = t().questionHint(count);
+            adminQuestionCount.textContent = count;
+        }
+
+        // Load participants from localStorage safely
+        function loadParticipants() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                participants = raw ? JSON.parse(raw) : [];
+                if (!Array.isArray(participants)) participants = [];
+            } catch (err) {
+                participants = [];
+            }
+        }
+
+        function saveParticipants(changedParticipant = null) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(participants));
+            } catch (err) {
+                // Ignore storage quota or sandbox errors
+            }
+
+            if (window.cloudSync && window.cloudSync.enabled) {
+                if (changedParticipant) {
+                    window.cloudSync.saveParticipant(changedParticipant).catch(() => {});
+                } else if (currentParticipantId) {
+                    const active = participants.find(p => p.id === currentParticipantId);
+                    if (active) {
+                        window.cloudSync.saveParticipant(active).catch(() => {});
+                    }
+                }
+            }
+        }
+
+        function mergeRemoteParticipants(remoteList) {
+            if (!Array.isArray(remoteList)) return;
+            participants = remoteList;
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(participants));
+            } catch (err) {
+                // Ignore storage quota errors
+            }
+            handleNameInput();
+            if (isAdminUnlocked) {
+                updateAdminStats();
+                renderSurveyStatistics();
+                renderClassmatesList();
+            }
+        }
+
+        let cloudSubscriptionsActive = false;
+        window.onCloudSyncReady = function () {
+            if (!window.cloudSync || !window.cloudSync.enabled || cloudSubscriptionsActive) return;
+            cloudSubscriptionsActive = true;
+
+            window.cloudSync.subscribeParticipants((remoteList) => {
+                mergeRemoteParticipants(remoteList);
+            });
+            window.cloudSync.subscribeQuestions((remoteQuestions) => {
+                mergeRemoteQuestions(remoteQuestions);
+            });
+            window.cloudSync.subscribeSettings((remoteSettings) => {
+                applyRemoteSettings(remoteSettings);
+            });
+        };
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str ?? '';
+            return div.innerHTML;
+        }
+
+        function normalizeName(str) {
+            return str.trim().replace(/\s+/g, ' ').toLowerCase();
+        }
+
+        function findParticipantByName(name) {
+            const normalized = normalizeName(name);
+            if (!normalized) return null;
+            return participants.find(p => normalizeName(p.name) === normalized) || null;
+        }
+
+        function isDuplicateName(name) {
+            return Boolean(findParticipantByName(name));
+        }
+
+        function getUnansweredQuestionsForParticipant(participant) {
+            if (!participant || !participant.completed) return [];
+            const answeredIds = new Set(participant.answeredQuestionIds || Object.keys(participant.responses || {}));
+            return questions.filter(q => !answeredIds.has(q.id));
+        }
+
+        // Compute live survey statistics across all respondents
+        function computeSurveyStats() {
+            let totalVotes = 0;
+            const questionBreakdowns = questions.map(q => {
+                const counts = q.options.map(() => 0);
+                let qVotes = 0;
+
+                participants.forEach(p => {
+                    const chosen = p.responses ? p.responses[q.id] : undefined;
+                    if (typeof chosen === 'number' && chosen >= 0 && chosen < q.options.length) {
+                        counts[chosen]++;
+                        qVotes++;
+                        totalVotes++;
+                    }
+                });
+
+                const maxCount = Math.max(...counts, 0);
+                return {
+                    question: q,
+                    counts,
+                    qVotes,
+                    maxCount
+                };
+            });
+
+            const completedList = participants.filter(p => p.completed && p.durationSec > 0);
+            const avgSec = completedList.length > 0
+                ? Math.round(completedList.reduce((sum, p) => sum + p.durationSec, 0) / completedList.length)
+                : null;
+
+            return {
+                totalRespondents: participants.length,
+                totalVotes,
+                avgSec,
+                questionBreakdowns
+            };
+        }
+
+        function updateAdminStats() {
+            const stats = computeSurveyStats();
+            document.getElementById('stat-total-students').textContent = stats.totalRespondents;
+            document.getElementById('stat-total-votes').textContent = stats.totalVotes;
+            document.getElementById('stat-avg-time').textContent = stats.avgSec !== null ? `${stats.avgSec}s` : '—';
+        }
+
+        const GRAPH_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316'];
+
+        function setChartMode(mode) {
+            if (mode !== 'bar' && mode !== 'pie') return;
+            chartMode = mode;
+
+            const activeBtn = 'px-2.5 py-1 rounded-md text-xs font-bold bg-white text-indigo-600 shadow-2xs transition-colors cursor-pointer inline-flex items-center gap-1';
+            const idleBtn = 'px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer inline-flex items-center gap-1';
+
+            document.getElementById('chart-mode-bar').className = mode === 'bar' ? activeBtn : idleBtn;
+            document.getElementById('chart-mode-pie').className = mode === 'pie' ? activeBtn : idleBtn;
+
+            renderStatisticsGraph();
+        }
+
+        function renderStatisticsGraph() {
+            const dict = t();
+            const selectEl = document.getElementById('graph-question-select');
+            const titleEl = document.getElementById('graph-question-title');
+            const canvasEl = document.getElementById('statistics-graph-canvas');
+
+            if (!selectEl || !titleEl || !canvasEl) return;
+
+            if (questions.length === 0) {
+                selectEl.innerHTML = '';
+                titleEl.textContent = '—';
+                canvasEl.innerHTML = `<p class="py-6 text-center text-xs text-slate-400">${escapeHtml(dict.noGraphData)}</p>`;
+                return;
+            }
+
+            if (!questions.some(q => q.id === selectedGraphQuestionId)) {
+                selectedGraphQuestionId = questions[0].id;
+            }
+
+            selectEl.innerHTML = questions.map((q, idx) => {
+                const locQ = getLocalizedQuestion(q);
+                const selectedAttr = q.id === selectedGraphQuestionId ? 'selected' : '';
+                return `<option value="${escapeHtml(q.id)}" ${selectedAttr}>${idx + 1}. ${escapeHtml(locQ.question)}</option>`;
+            }).join('');
+
+            selectEl.onchange = () => {
+                selectedGraphQuestionId = selectEl.value;
+                renderStatisticsGraph();
+            };
+
+            const { questionBreakdowns } = computeSurveyStats();
+            const currentItem = questionBreakdowns.find(item => item.question.id === selectedGraphQuestionId) || questionBreakdowns[0];
+            const qIndex = questionBreakdowns.indexOf(currentItem);
+            const locQ = getLocalizedQuestion(currentItem.question);
+
+            titleEl.textContent = `${qIndex + 1}. ${locQ.question}`;
+
+            const totalQVotes = currentItem.qVotes;
+            const slices = locQ.options.map((optText, idx) => {
+                const count = currentItem.counts[idx] || 0;
+                const pct = totalQVotes > 0 ? Math.round((count / totalQVotes) * 100) : 0;
+                return {
+                    label: optText,
+                    number: idx + 1,
+                    count,
+                    pct,
+                    color: GRAPH_COLORS[idx % GRAPH_COLORS.length]
+                };
+            });
+
+            if (chartMode === 'pie') {
+                const radius = 58;
+                const circumference = 2 * Math.PI * radius;
+                let cumulativeLength = 0;
+
+                const ringSegments = totalQVotes > 0
+                    ? slices.map(s => {
+                        const segLen = (s.count / totalQVotes) * circumference;
+                        const dashArray = `${segLen} ${circumference}`;
+                        const dashOffset = -cumulativeLength;
+                        cumulativeLength += segLen;
+                        return `<circle cx="76" cy="76" r="${radius}" fill="transparent" stroke="${s.color}" stroke-width="24" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 76 76)" />`;
+                    }).join('')
+                    : `<circle cx="76" cy="76" r="${radius}" fill="transparent" stroke="#e2e8f0" stroke-width="24" />`;
+
+                const legendHtml = slices.map(s => `
+                    <div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-b-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-3 h-3 rounded-xs shrink-0" style="background-color:${s.color}"></span>
+                            <span class="font-semibold text-slate-700 truncate">${s.number}. ${escapeHtml(s.label)}</span>
+                        </div>
+                        <span class="font-bold text-slate-800 shrink-0">${s.pct}% (${escapeHtml(dict.votesLabel(s.count))})</span>
+                    </div>
+                `).join('');
+
+                canvasEl.innerHTML = `
+                    <div class="flex flex-col sm:flex-row items-center gap-5">
+                        <div class="shrink-0">
+                            <svg width="152" height="152" viewBox="0 0 152 152" role="img" aria-label="Pie graph">
+                                ${ringSegments}
+                                <text x="76" y="73" text-anchor="middle" class="fill-slate-900 text-base font-extrabold">${totalQVotes}</text>
+                                <text x="76" y="89" text-anchor="middle" class="fill-slate-400 text-[10px] font-bold uppercase">${escapeHtml(dict.statVotes)}</text>
+                            </svg>
+                        </div>
+                        <div class="flex-1 w-full max-h-40 overflow-y-auto pr-1">
+                            ${legendHtml}
+                        </div>
+                    </div>
+                `;
+            } else {
+                const maxVotes = Math.max(...slices.map(s => s.count), 1);
+                const barsHtml = slices.map(s => {
+                    const heightPct = totalQVotes > 0 ? Math.max(4, Math.round((s.count / maxVotes) * 100)) : 4;
+                    return `
+                        <div class="flex-1 min-w-[44px] flex flex-col items-center gap-1.5">
+                            <span class="text-[11px] font-bold text-slate-700">${s.count}</span>
+                            <div class="w-full h-28 rounded-t-xl bg-slate-100 flex items-end overflow-hidden p-0.5">
+                                <div class="w-full rounded-t-lg transition-all duration-300" style="height:${heightPct}%;background-color:${s.color}" title="${escapeHtml(s.label)}: ${s.pct}%"></div>
+                            </div>
+                            <span class="w-6 h-6 rounded-md bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0">${s.number}</span>
+                            <span class="text-[10px] font-semibold text-slate-500">${s.pct}%</span>
+                        </div>
+                    `;
+                }).join('');
+
+                const barLegendHtml = slices.map(s => `
+                    <span class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2 py-1">
+                        <span class="w-2.5 h-2.5 rounded-xs shrink-0" style="background-color:${s.color}"></span>
+                        <b>${s.number}.</b>
+                        <span class="truncate max-w-[180px]">${escapeHtml(s.label)}</span>
+                    </span>
+                `).join('');
+
+                canvasEl.innerHTML = `
+                    <div class="space-y-3">
+                        <div class="flex items-end justify-between gap-2 sm:gap-3 pt-2 px-1 overflow-x-auto">
+                            ${barsHtml}
+                        </div>
+                        <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                            ${barLegendHtml}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // Render visual poll bars and percentages in the Statistics tab
+        function renderSurveyStatistics() {
+            updateAdminStats();
+            renderStatisticsGraph();
+            const dict = t();
+
+            if (questions.length === 0) {
+                surveyStatsContainer.innerHTML = `
+                    <div class="p-6 text-center text-sm text-slate-400 border border-slate-200 rounded-2xl bg-slate-50/50">
+                        ${escapeHtml(dict.noQuestionsConfigured)}
+                    </div>
+                `;
+                return;
+            }
+
+            const { questionBreakdowns } = computeSurveyStats();
+            surveyStatsContainer.innerHTML = questionBreakdowns.map((item, qIdx) => {
+                const locQ = getLocalizedQuestion(item.question);
+                const optionsHtml = locQ.options.map((optText, optIdx) => {
+                    const votes = item.counts[optIdx];
+                    const pct = item.qVotes > 0 ? Math.round((votes / item.qVotes) * 100) : 0;
+                    const isLeader = item.maxCount > 0 && votes === item.maxCount;
+
+                    return `
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between gap-2 text-xs">
+                                <span class="font-semibold text-slate-700 flex items-center gap-1.5 min-w-0">
+                                    <span class="w-5 h-5 rounded-md bg-slate-100 text-slate-600 font-bold flex items-center justify-center shrink-0">${optIdx + 1}</span>
+                                    <span class="truncate">${escapeHtml(optText)}</span>
+                                    ${isLeader ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold text-[10px] shrink-0">${escapeHtml(dict.topBadge)}</span>` : ''}
+                                </span>
+                                <span class="font-bold text-slate-600 shrink-0">${pct}% (${escapeHtml(dict.votesLabel(votes))})</span>
+                            </div>
+                            <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full rounded-full transition-all duration-300 ${isLeader ? 'bg-indigo-600' : 'bg-slate-400'}" style="width: ${pct}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <h3 class="text-sm font-bold text-slate-900">
+                                <span class="text-indigo-600 mr-1">${qIdx + 1}.</span>${escapeHtml(locQ.question)}
+                            </h3>
+                            <span class="text-[11px] font-semibold text-slate-400 shrink-0">${escapeHtml(dict.votesLabel(item.qVotes))}</span>
+                        </div>
+                        <div class="space-y-2.5">
+                            ${optionsHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function setStudentFilter(mode) {
+            studentFilterMode = mode;
+            const dict = t();
+            const activeCls = 'text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-600 text-white cursor-pointer';
+            const idleCls = 'text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer';
+
+            document.getElementById('filter-btn-all').className = mode === 'all' ? activeCls : idleCls;
+            document.getElementById('filter-btn-all').textContent = dict.filterAll;
+            document.getElementById('filter-btn-completed').className = mode === 'completed' ? activeCls : idleCls;
+            document.getElementById('filter-btn-completed').textContent = dict.filterCompleted;
+            document.getElementById('filter-btn-inprogress').className = mode === 'inprogress' ? activeCls : idleCls;
+            document.getElementById('filter-btn-inprogress').textContent = dict.filterInProgress;
+
+            renderClassmatesList();
+        }
+
+        // Render respondents list with conclusions and privacy support
+        function renderClassmatesList() {
+            classmateCount.textContent = participants.length;
+            updateAdminStats();
+            const dict = t();
+
+            if (participants.length === 0) {
+                clearListBtn.classList.add('hidden');
+                exportExcelBtn.classList.add('hidden');
+                exportCsvBtn.classList.add('hidden');
+                classmatesListContainer.innerHTML = `
+                    <div class="p-6 text-center text-sm text-slate-400">
+                        ${escapeHtml(dict.noRespondentsYet)}
+                    </div>
+                `;
+                return;
+            }
+
+            clearListBtn.classList.remove('hidden');
+            exportExcelBtn.classList.remove('hidden');
+            exportCsvBtn.classList.remove('hidden');
+
+            let listToRender = [...participants];
+            if (studentFilterMode === 'completed') {
+                listToRender = listToRender.filter(p => p.completed);
+            } else if (studentFilterMode === 'inprogress') {
+                listToRender = listToRender.filter(p => !p.completed);
+            }
+
+            if (listToRender.length === 0) {
+                classmatesListContainer.innerHTML = `
+                    <div class="p-6 text-center text-sm text-slate-400">
+                        ${escapeHtml(dict.emptyFilterMessages[studentFilterMode] || dict.noRespondentsYet)}
+                    </div>
+                `;
+                return;
+            }
+
+            classmatesListContainer.innerHTML = listToRender.map((p, idx) => {
+                const answeredCount = Object.keys(p.responses || {}).length;
+                const statusBadge = p.completed
+                    ? `<span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">${escapeHtml(dict.completedBadge(answeredCount))}</span>`
+                    : `<span class="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">${escapeHtml(dict.inProgressBadge)}</span>`;
+
+                const timeTag = p.completed && p.durationSec
+                    ? `<span class="text-[11px] text-slate-400">${p.durationSec}s</span>`
+                    : '';
+
+                let conclusionBlock = '';
+                if (appSettings.privacyMode) {
+                    conclusionBlock = `<p class="text-xs italic text-slate-400 mt-1">${escapeHtml(dict.hiddenPrivacyBadge)}</p>`;
+                } else if (p.conclusion && p.conclusion.trim().length > 0) {
+                    conclusionBlock = `<p class="text-xs text-slate-600 bg-slate-100/90 rounded-lg px-2.5 py-1.5 mt-1.5 leading-relaxed">“${escapeHtml(p.conclusion)}”</p>`;
+                }
+
+                return `
+                    <div class="px-4 py-3 text-sm bg-white/85 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="text-xs font-semibold text-slate-400 w-5 shrink-0">${idx + 1}.</span>
+                                <span class="font-semibold text-slate-800 truncate">${escapeHtml(p.name)}</span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                ${timeTag}
+                                ${statusBadge}
+                                <button type="button" onclick="removeParticipant('${p.id}')" title="Remove respondent"
+                                    class="text-slate-300 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer">
+                                    <i class="fa-solid fa-xmark text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                        ${conclusionBlock}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function removeParticipant(id) {
+            const student = participants.find(p => p.id === id);
+            if (!student) return;
+            const dict = t();
+
+            openConfirmModal(
+                dict.confirmRemoveTitle,
+                dict.confirmRemoveMsg(student.name),
+                dict.confirmRemoveAction,
+                () => {
+                    participants = participants.filter(p => p.id !== id);
+                    saveParticipants();
+                    if (window.cloudSync && window.cloudSync.enabled) {
+                        window.cloudSync.deleteParticipant(id).catch(() => {});
+                    }
+                    renderClassmatesList();
+                    renderSurveyStatistics();
+                }
+            );
+        }
+
+        function openConfirmModal(title, message, actionLabel, onConfirm) {
+            confirmModalTitle.textContent = title;
+            confirmModalMessage.textContent = message;
+            confirmModalActionBtn.textContent = actionLabel;
+            confirmModalActionBtn.onclick = () => {
+                onConfirm();
+                closeConfirmModal();
+            };
+            confirmModal.classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            confirmModal.classList.add('hidden');
+            confirmModalActionBtn.onclick = null;
+        }
+
+        // Choice builder helpers (unlimited choices labeled 1, 2, 3...)
+        function captureChoiceValues() {
+            const inputs = choiceInputsContainer.querySelectorAll('input[data-choice-input]');
+            return Array.from(inputs).map(el => el.value);
+        }
+
+        function renderChoiceInputs(values = null) {
+            const dict = t();
+            const currentVals = Array.isArray(values) && values.length >= 2
+                ? values
+                : Array.from({ length: Math.max(2, draftChoiceCount) }, (_, i) => '');
+
+            draftChoiceCount = currentVals.length;
+
+            choiceInputsContainer.innerHTML = currentVals.map((val, idx) => `
+                <div class="flex items-center gap-2">
+                    <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                        ${idx + 1}
+                    </span>
+                    <input type="text" data-choice-input required value="${escapeHtml(val)}"
+                        placeholder="${escapeHtml(dict.choicePlaceholder(idx + 1))}"
+                        class="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-600 focus:outline-none">
+                    ${currentVals.length > 2 ? `
+                        <button type="button" onclick="removeChoiceRow(${idx})" title="${escapeHtml(dict.removeChoiceTitle)}"
+                            class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 cursor-pointer shrink-0">
+                            <i class="fa-solid fa-xmark text-xs"></i>
+                        </button>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function addChoiceRow() {
+            const vals = captureChoiceValues();
+            vals.push('');
+            draftChoiceCount = vals.length;
+            renderChoiceInputs(vals);
+            const inputs = choiceInputsContainer.querySelectorAll('input[data-choice-input]');
+            if (inputs.length > 0) inputs[inputs.length - 1].focus();
+        }
+
+        function removeChoiceRow(idx) {
+            const vals = captureChoiceValues();
+            if (vals.length <= 2) return;
+            vals.splice(idx, 1);
+            draftChoiceCount = vals.length;
+            renderChoiceInputs(vals);
+        }
+
+        // Render active survey questions with numbered choices (1, 2, 3...)
+        function renderAdminQuestionsList() {
+            const dict = t();
+            if (questions.length === 0) {
+                adminQuestionsList.innerHTML = `
+                    <div class="p-5 text-center text-sm text-slate-400">${escapeHtml(dict.noQuestionsConfigured)}</div>
+                `;
+                return;
+            }
+
+            adminQuestionsList.innerHTML = questions.map((rawQ, idx) => {
+                const q = getLocalizedQuestion(rawQ);
+                const numberedOpts = q.options
+                    .map((opt, oIdx) => `<span class="inline-block mr-2 mb-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs"><b>${oIdx + 1}.</b> ${escapeHtml(opt)}</span>`)
+                    .join('');
+
+                return `
+                    <div class="p-3.5 flex items-start justify-between gap-3 text-sm">
+                        <div class="space-y-1.5 min-w-0">
+                            <p class="font-semibold text-slate-800">
+                                <span class="text-indigo-600 mr-1">${idx + 1}.</span>${escapeHtml(q.question)}
+                            </p>
+                            <div class="flex flex-wrap">${numberedOpts}</div>
+                        </div>
+                        ${questions.length > 1 ? `
+                            <button type="button" onclick="deleteQuestion(${idx})" title="${escapeHtml(dict.deleteQuestionTitle)}"
+                                class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 cursor-pointer shrink-0">
+                                <i class="fa-solid fa-trash-can text-xs"></i>
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function addNewQuestion(event) {
+            event.preventDefault();
+            const qText = document.getElementById('new-q-text').value.trim();
+            const opts = captureChoiceValues().map(o => o.trim()).filter(Boolean);
+
+            if (!qText || opts.length < 2) return;
+
+            const newQuestion = {
+                id: `survey-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                question: qText,
+                options: opts
+            };
+            questions.push(newQuestion);
+            saveQuestions(false);
+            if (window.cloudSync && window.cloudSync.enabled) {
+                window.cloudSync.saveQuestion(newQuestion).catch(() => {});
+            }
+            renderAdminQuestionsList();
+            renderSurveyStatistics();
+
+            document.getElementById('new-q-text').value = '';
+            draftChoiceCount = 4;
+            renderChoiceInputs(['', '', '', '']);
+        }
+
+        function deleteQuestion(idx) {
+            if (questions.length <= 1) return;
+            const [removed] = questions.splice(idx, 1);
+            saveQuestions(false);
+            if (removed && window.cloudSync && window.cloudSync.enabled) {
+                window.cloudSync.deleteQuestion(removed.id).catch(() => {});
+            }
+            renderAdminQuestionsList();
+            renderSurveyStatistics();
+        }
+
+        function resetDefaultQuestions() {
+            const previousIds = questions.map(q => q.id);
+            questions = getDefaultQuestionsForLang();
+            selectedGraphQuestionId = questions[0]?.id || null;
+            saveQuestions(true, previousIds);
+            renderAdminQuestionsList();
+            renderSurveyStatistics();
+        }
+
+        // Export survey statistics & respondents with conclusions to Excel (.xls)
+        function exportResultsExcel() {
+            if (participants.length === 0 && questions.length === 0) return;
+
+            const stats = computeSurveyStats();
+            const statsRowsHtml = stats.questionBreakdowns.map((item, qIdx) => {
+                const locQ = getLocalizedQuestion(item.question);
+                const optionLines = locQ.options.map((optText, oIdx) => {
+                    const votes = item.counts[oIdx];
+                    const pct = item.qVotes > 0 ? Math.round((votes / item.qVotes) * 100) : 0;
+                    return `${oIdx + 1}. ${escapeHtml(optText)} — ${votes} (${pct}%)`;
+                }).join('<br>');
+
+                return `
+                    <tr>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${qIdx + 1}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:600;vertical-align:top;">${escapeHtml(locQ.question)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${item.qVotes}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;" colspan="2">${optionLines}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const respondentRowsHtml = participants.map((p, idx) => {
+                const answeredCount = Object.keys(p.responses || {}).length;
+                const statusText = p.completed ? 'Completed' : 'In progress';
+                const rowBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+                const conclusionText = appSettings.privacyMode
+                    ? 'Hidden (Privacy Mode)'
+                    : (p.conclusion && p.conclusion.trim() ? p.conclusion.trim() : '—');
+
+                return `
+                    <tr style="background-color:${rowBg};">
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">${idx + 1}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(p.name)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">${statusText} (${answeredCount}/${questions.length})</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">${p.durationSec || 0}s</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;">${escapeHtml(conclusionText)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const excelHtml = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                      xmlns:x="urn:schemas-microsoft-com:office:excel"
+                      xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="UTF-8">
+                </head>
+                <body style="font-family:Calibri,Arial,sans-serif;color:#0f172a;">
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:14px;">
+                        <tr>
+                            <td colspan="5" style="font-size:18px;font-weight:bold;padding:10px 6px;color:#1e1b4b;">
+                                ${escapeHtml(appSettings.quizTitle || 'Class Presentation Survey')} — Statistics & Conclusions
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="padding:6px 10px;border:1px solid #cbd5e1;background:#eef2ff;"><b>Total Respondents:</b> ${stats.totalRespondents}</td>
+                            <td colspan="2" style="padding:6px 10px;border:1px solid #cbd5e1;background:#eef2ff;"><b>Total Votes:</b> ${stats.totalVotes}</td>
+                            <td style="padding:6px 10px;border:1px solid #cbd5e1;background:#eef2ff;"><b>Avg Time:</b> ${stats.avgSec !== null ? `${stats.avgSec}s` : '—'}</td>
+                        </tr>
+                    </table>
+
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:18px;">
+                        <thead>
+                            <tr style="background-color:#312e81;color:#ffffff;">
+                                <th style="padding:9px 10px;border:1px solid #312e81;text-align:center;">#</th>
+                                <th style="padding:9px 10px;border:1px solid #312e81;text-align:left;">Survey Question</th>
+                                <th style="padding:9px 10px;border:1px solid #312e81;text-align:center;">Votes</th>
+                                <th colspan="2" style="padding:9px 10px;border:1px solid #312e81;text-align:left;">Choice Breakdown (Count & %)</th>
+                            </tr>
+                        </thead>
+                        <tbody>${statsRowsHtml}</tbody>
+                    </table>
+
+                    <table style="border-collapse:collapse;width:100%;">
+                        <thead>
+                            <tr style="background-color:#0f172a;color:#ffffff;">
+                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:center;">#</th>
+                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:left;">Respondent Name</th>
+                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:center;">Status</th>
+                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:center;">Time</th>
+                                <th style="padding:9px 10px;border:1px solid #0f172a;text-align:left;">Conclusion</th>
+                            </tr>
+                        </thead>
+                        <tbody>${respondentRowsHtml}</tbody>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const safeTitle = (appSettings.quizTitle || 'class-survey-statistics')
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-|-$/g, '');
+            a.href = url;
+            a.download = `${safeTitle || 'class-survey-statistics'}.xls`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Export respondents & conclusions to CSV
+        function exportResultsCSV() {
+            if (participants.length === 0) return;
+            const rows = [
+                ['Name', 'Status', 'Responses', 'Time (sec)', 'Conclusion'],
+                ...participants.map(p => {
+                    const count = Object.keys(p.responses || {}).length;
+                    const conclusionText = appSettings.privacyMode
+                        ? 'Hidden (Privacy Mode)'
+                        : (p.conclusion || '');
+                    return [
+                        `"${p.name.replace(/"/g, '""')}"`,
+                        p.completed ? 'Completed' : 'In progress',
+                        `${count}/${questions.length}`,
+                        p.durationSec || 0,
+                        `"${conclusionText.replace(/"/g, '""')}"`
+                    ];
+                })
+            ];
+            const csvContent = rows.map(r => r.join(',')).join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'class-survey-results.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Switch between Admin tabs (Statistics, Respondents, Questions, Settings)
+        function switchAdminTab(tab) {
+            currentAdminTab = tab;
+            const panels = {
+                stats: document.getElementById('admin-tab-stats'),
+                students: document.getElementById('admin-tab-students'),
+                questions: document.getElementById('admin-tab-questions'),
+                settings: document.getElementById('admin-tab-settings')
+            };
+            const buttons = {
+                stats: document.getElementById('tab-btn-stats'),
+                students: document.getElementById('tab-btn-students'),
+                questions: document.getElementById('tab-btn-questions'),
+                settings: document.getElementById('tab-btn-settings')
+            };
+
+            const inactiveClass = 'py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 transition-all cursor-pointer';
+            const activeClass = 'py-2 px-2.5 rounded-lg text-xs sm:text-sm font-semibold bg-white text-slate-900 shadow-sm transition-all cursor-pointer';
+
+            Object.keys(panels).forEach(key => {
+                panels[key].classList.add('hidden');
+                buttons[key].className = inactiveClass;
+            });
+
+            if (panels[tab]) {
+                panels[tab].classList.remove('hidden');
+                buttons[tab].className = activeClass;
+            }
+
+            if (tab === 'stats') {
+                renderSurveyStatistics();
+            } else if (tab === 'students') {
+                renderClassmatesList();
+            } else if (tab === 'questions') {
+                renderChoiceInputs(captureChoiceValues());
+                renderAdminQuestionsList();
+            } else if (tab === 'settings') {
+                document.getElementById('setting-quiz-title').value = appSettings.quizTitle;
+                document.getElementById('setting-shuffle-questions').checked = !!appSettings.shuffleQuestions;
+                document.getElementById('setting-privacy-mode').checked = !!appSettings.privacyMode;
+                document.getElementById('setting-admin-pin').value = '';
+            }
+        }
+
+        // Handle student name typing, duplicate lock, and new-questions catch-up
+        function handleNameInput() {
+            const trimmed = studentNameInput.value.trim().replace(/\s+/g, ' ');
+            const dict = t();
+            const existing = findParticipantByName(trimmed);
+            const catchupQuestions = existing && existing.completed
+                ? getUnansweredQuestionsForParticipant(existing)
+                : [];
+
+            catchupOfferBox.classList.add('hidden');
+            duplicateNameWarning.classList.add('hidden');
+
+            if (catchupQuestions.length > 0) {
+                catchupOfferBox.classList.remove('hidden');
+                catchupOfferTitle.textContent = dict.catchupTitle(existing.name);
+                catchupOfferDesc.textContent = dict.catchupDesc(catchupQuestions.length);
+                catchupNewCount.textContent = catchupQuestions.length;
+                studentNameInput.className = 'w-full rounded-xl border-2 border-amber-400 pl-11 pr-4 py-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 focus:outline-none transition-all';
+                startQuizBtn.disabled = true;
+                startQuizBtn.className = 'py-3.5 px-7 rounded-xl font-semibold text-base bg-slate-200 text-slate-400 cursor-not-allowed transition-all shrink-0 inline-flex items-center justify-center gap-2';
+                return;
+            }
+
+            if (existing) {
+                duplicateNameWarning.classList.remove('hidden');
+                studentNameInput.className = 'w-full rounded-xl border-2 border-rose-400 pl-11 pr-4 py-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 focus:outline-none transition-all';
+                startQuizBtn.disabled = true;
+                startQuizBtn.className = 'py-3.5 px-7 rounded-xl font-semibold text-base bg-slate-200 text-slate-400 cursor-not-allowed transition-all shrink-0 inline-flex items-center justify-center gap-2';
+                return;
+            }
+
+            studentNameInput.className = 'w-full rounded-xl border-2 border-slate-200 pl-11 pr-4 py-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/10 focus:outline-none transition-all';
+
+            if (trimmed.length > 0 && questions.length > 0) {
+                startQuizBtn.disabled = false;
+                startQuizBtn.className = 'py-3.5 px-7 rounded-xl font-semibold text-base bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm shadow-indigo-600/20 cursor-pointer transition-all shrink-0 inline-flex items-center justify-center gap-2';
+            } else {
+                startQuizBtn.disabled = true;
+                startQuizBtn.className = 'py-3.5 px-7 rounded-xl font-semibold text-base bg-slate-200 text-slate-400 cursor-not-allowed transition-all shrink-0 inline-flex items-center justify-center gap-2';
+            }
+        }
+
+        function startCatchupForStudent() {
+            const trimmed = studentNameInput.value.trim().replace(/\s+/g, ' ');
+            const existing = findParticipantByName(trimmed);
+            if (!existing || !existing.completed) return;
+
+            const newQuestions = getUnansweredQuestionsForParticipant(existing);
+            if (newQuestions.length === 0) return;
+
+            currentStudentName = existing.name;
+            currentParticipantId = existing.id;
+            isCatchupSession = true;
+            currentQuestionIndex = 0;
+            selectedOptionIndex = null;
+            sessionChoices = [];
+            studentStartTime = Date.now();
+
+            activeSessionQuestions = JSON.parse(JSON.stringify(newQuestions));
+            if (appSettings.shuffleQuestions) {
+                for (let i = activeSessionQuestions.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [activeSessionQuestions[i], activeSessionQuestions[j]] = [activeSessionQuestions[j], activeSessionQuestions[i]];
+                }
+            }
+
+            playSoundEffect('select');
+            startScreen.classList.add('hidden');
+            quizComplete.classList.add('hidden');
+            quizHeader.classList.remove('hidden');
+            quizBody.classList.remove('hidden');
+
+            activeStudentNameText.textContent = currentStudentName;
+            renderQuestion();
+        }
+
+        function startSurveyForStudent(event) {
+            event.preventDefault();
+            const name = studentNameInput.value.trim().replace(/\s+/g, ' ');
+            if (!name || questions.length === 0 || isDuplicateName(name)) {
+                handleNameInput();
+                return;
+            }
+
+            currentStudentName = name;
+            currentParticipantId = Date.now().toString();
+            isCatchupSession = false;
+            currentQuestionIndex = 0;
+            selectedOptionIndex = null;
+            sessionChoices = [];
+            studentStartTime = Date.now();
+
+            activeSessionQuestions = JSON.parse(JSON.stringify(questions));
+            if (appSettings.shuffleQuestions) {
+                for (let i = activeSessionQuestions.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [activeSessionQuestions[i], activeSessionQuestions[j]] = [activeSessionQuestions[j], activeSessionQuestions[i]];
+                }
+            }
+
+            participants.push({
+                id: currentParticipantId,
+                name: currentStudentName,
+                responses: {},
+                answeredQuestionIds: [],
+                conclusion: '',
+                completed: false,
+                durationSec: 0
+            });
+            const createdParticipant = participants[participants.length - 1];
+            saveParticipants(createdParticipant);
+            playSoundEffect('select');
+
+            startScreen.classList.add('hidden');
+            quizComplete.classList.add('hidden');
+            quizHeader.classList.remove('hidden');
+            quizBody.classList.remove('hidden');
+
+            activeStudentNameText.textContent = currentStudentName;
+            renderQuestion();
+        }
+
+        function clearClassmatesList() {
+            if (participants.length === 0) return;
+            const dict = t();
+
+            openConfirmModal(
+                dict.confirmClearTitle,
+                dict.confirmClearMsg(participants.length),
+                dict.confirmClearAction,
+                () => {
+                    const snapshotList = [...participants];
+                    participants = [];
+                    saveParticipants();
+                    if (window.cloudSync && window.cloudSync.enabled) {
+                        window.cloudSync.clearAllParticipants(snapshotList).catch(() => {});
+                    }
+                    renderClassmatesList();
+                    renderSurveyStatistics();
+                }
+            );
+        }
+
+        function openAdminScreen() {
+            const dict = t();
+            startScreen.classList.add('hidden');
+            adminScreen.classList.remove('hidden');
+            adminPinError.classList.add('hidden');
+
+            if (isAdminUnlocked) {
+                adminSubtitle.textContent = dict.adminSubtitleUnlocked;
+                adminPinForm.classList.add('hidden');
+                adminDashboardSection.classList.remove('hidden');
+                switchAdminTab(currentAdminTab);
+            } else {
+                adminSubtitle.textContent = dict.adminSubtitleLocked;
+                adminPinForm.classList.remove('hidden');
+                adminDashboardSection.classList.add('hidden');
+                adminPinInput.value = '';
+                adminPinInput.focus();
+            }
+        }
+
+        function unlockAdmin(event) {
+            event.preventDefault();
+            const dict = t();
+            if (adminPinInput.value.trim() === appSettings.adminPin) {
+                isAdminUnlocked = true;
+                adminPinError.classList.add('hidden');
+                adminSubtitle.textContent = dict.adminSubtitleUnlocked;
+                adminPinForm.classList.add('hidden');
+                adminDashboardSection.classList.remove('hidden');
+                switchAdminTab('stats');
+            } else {
+                adminPinError.classList.remove('hidden');
+                adminPinInput.value = '';
+                adminPinInput.focus();
+            }
+        }
+
+        function closeAdminScreen() {
+            closeConfirmModal();
+            isAdminUnlocked = false;
+            adminScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            handleNameInput();
+            studentNameInput.focus();
+        }
+
+        // Render current survey question and choices
+        function renderQuestion() {
+            const q = getLocalizedQuestion(activeSessionQuestions[currentQuestionIndex]);
+            const dict = t();
+            selectedOptionIndex = null;
+
+            quizBody.classList.remove('animate-panel');
+            void quizBody.offsetWidth;
+            quizBody.classList.add('animate-panel');
+
+            questionCounter.textContent = dict.questionProgress(currentQuestionIndex + 1, activeSessionQuestions.length);
+            const progressPercent = ((currentQuestionIndex + 1) / activeSessionQuestions.length) * 100;
+            progressBarFill.style.width = `${progressPercent}%`;
+
+            questionText.textContent = q.question;
+
+            confirmBtn.disabled = true;
+            confirmBtn.className = 'w-full py-3.5 px-6 rounded-xl font-semibold text-base bg-slate-200 text-slate-400 cursor-not-allowed transition-all inline-flex items-center justify-center gap-2';
+            confirmBtnLabel.textContent = currentQuestionIndex < activeSessionQuestions.length - 1 ? dict.nextQuestion : dict.submitSurvey;
+
+            const isDark = appSettings.darkTheme;
+            const defaultBtnClass = isDark
+                ? 'w-full text-start p-4 rounded-2xl border-2 border-slate-700 hover:border-indigo-500 hover:bg-slate-800/80 bg-slate-800/40 flex items-center gap-4 transition-all cursor-pointer'
+                : 'w-full text-start p-4 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 hover:bg-slate-50/70 bg-white flex items-center gap-4 transition-all cursor-pointer';
+            const defaultBadgeClass = isDark
+                ? 'w-9 h-9 rounded-xl bg-slate-700 text-slate-200 font-bold text-sm flex items-center justify-center shrink-0 transition-colors'
+                : 'w-9 h-9 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm flex items-center justify-center shrink-0 transition-colors';
+            const optionTextClass = isDark ? 'text-base font-medium text-slate-100' : 'text-base font-medium text-slate-800';
+
+            optionsContainer.innerHTML = q.options.map((optionText, idx) => `
+                <button type="button" onclick="selectOption(${idx})" id="option-btn-${idx}"
+                    class="${defaultBtnClass}">
+                    <span id="option-letter-${idx}" class="${defaultBadgeClass}">
+                        ${idx + 1}
+                    </span>
+                    <span class="${optionTextClass}">${escapeHtml(optionText)}</span>
+                </button>
+            `).join('');
+        }
+
+        function selectOption(index) {
+            selectedOptionIndex = index;
+            playSoundEffect('select');
+
+            const isDark = appSettings.darkTheme;
+            const selectedBtnClass = isDark
+                ? 'w-full text-start p-4 rounded-2xl border-2 border-indigo-500 bg-indigo-950/60 flex items-center gap-4 shadow-sm transition-all cursor-pointer'
+                : 'w-full text-start p-4 rounded-2xl border-2 border-indigo-600 bg-indigo-50/60 flex items-center gap-4 shadow-sm transition-all cursor-pointer';
+            const defaultBtnClass = isDark
+                ? 'w-full text-start p-4 rounded-2xl border-2 border-slate-700 hover:border-indigo-500 hover:bg-slate-800/80 bg-slate-800/40 flex items-center gap-4 transition-all cursor-pointer'
+                : 'w-full text-start p-4 rounded-2xl border-2 border-slate-200 hover:border-indigo-300 hover:bg-slate-50/70 bg-white flex items-center gap-4 transition-all cursor-pointer';
+            const defaultBadgeClass = isDark
+                ? 'w-9 h-9 rounded-xl bg-slate-700 text-slate-200 font-bold text-sm flex items-center justify-center shrink-0 transition-colors'
+                : 'w-9 h-9 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm flex items-center justify-center shrink-0 transition-colors';
+
+            activeSessionQuestions[currentQuestionIndex].options.forEach((_, idx) => {
+                const btn = document.getElementById(`option-btn-${idx}`);
+                const badge = document.getElementById(`option-letter-${idx}`);
+                if (!btn || !badge) return;
+                if (idx === index) {
+                    btn.className = selectedBtnClass;
+                    badge.className = 'w-9 h-9 rounded-xl bg-indigo-600 text-white font-bold text-sm flex items-center justify-center shrink-0 transition-colors';
+                } else {
+                    btn.className = defaultBtnClass;
+                    badge.className = defaultBadgeClass;
+                }
+            });
+
+            confirmBtn.disabled = false;
+            confirmBtn.className = 'w-full py-3.5 px-6 rounded-xl font-semibold text-base bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm shadow-indigo-600/20 transition-all cursor-pointer inline-flex items-center justify-center gap-2';
+        }
+
+        function submitCurrentChoice() {
+            if (selectedOptionIndex === null) return;
+            const q = activeSessionQuestions[currentQuestionIndex];
+            sessionChoices.push({ questionId: q.id, optionIndex: selectedOptionIndex });
+
+            if (currentQuestionIndex < activeSessionQuestions.length - 1) {
+                currentQuestionIndex++;
+                renderQuestion();
+            } else {
+                finishSurveyForStudent();
+            }
+        }
+
+        function finishSurveyForStudent() {
+            const sessionTimeSec = Math.max(1, Math.round((Date.now() - studentStartTime) / 1000));
+            const participant = participants.find(p => p.id === currentParticipantId);
+            const dict = t();
+
+            if (participant) {
+                participant.responses = participant.responses || {};
+                const prevIds = new Set(participant.answeredQuestionIds || []);
+                sessionChoices.forEach(item => {
+                    participant.responses[item.questionId] = item.optionIndex;
+                    prevIds.add(item.questionId);
+                });
+                participant.answeredQuestionIds = Array.from(prevIds);
+                participant.durationSec = isCatchupSession
+                    ? (participant.durationSec || 0) + sessionTimeSec
+                    : sessionTimeSec;
+                participant.completed = true;
+                saveParticipants(participant);
+            }
+
+            quizHeader.classList.add('hidden');
+            quizBody.classList.add('hidden');
+            quizComplete.classList.remove('hidden');
+
+            finalScoreHeading.textContent = dict.thankYouName(currentStudentName);
+            finalScoreSubtext.textContent = isCatchupSession
+                ? dict.recordedCatchup(sessionChoices.length)
+                : dict.recordedSummary(sessionChoices.length, sessionTimeSec);
+
+            const existingConclusion = participant && participant.conclusion ? participant.conclusion : '';
+            studentConclusionInput.value = existingConclusion;
+            updateConclusionCharCount();
+            document.getElementById('save-conclusion-btn-text').textContent = dict.saveConclusion;
+            if (existingConclusion.trim().length > 0) {
+                conclusionSavedBadge.classList.remove('hidden');
+            } else {
+                conclusionSavedBadge.classList.add('hidden');
+            }
+
+            isCatchupSession = false;
+            playSoundEffect('finish');
+            launchConfetti();
+        }
+
+        function updateConclusionCharCount() {
+            const len = studentConclusionInput.value.length;
+            conclusionCharCount.textContent = `${len} / 1000`;
+        }
+
+        function saveStudentConclusion() {
+            const participant = participants.find(p => p.id === currentParticipantId);
+            if (!participant) return;
+
+            const trimmed = studentConclusionInput.value.trim();
+            studentConclusionInput.value = trimmed;
+            participant.conclusion = trimmed;
+            saveParticipants(participant);
+            updateConclusionCharCount();
+            playSoundEffect('select');
+
+            if (trimmed.length > 0) {
+                conclusionSavedBadge.classList.remove('hidden');
+                document.getElementById('save-conclusion-btn-text').textContent = t().updatedConclusion;
+            } else {
+                conclusionSavedBadge.classList.add('hidden');
+                document.getElementById('save-conclusion-btn-text').textContent = t().saveConclusion;
+            }
+        }
+
+        function returnToStartScreen() {
+            // Auto-save any conclusion typed before clicking Next Classmate
+            const participant = participants.find(p => p.id === currentParticipantId);
+            if (participant && studentConclusionInput.value.trim().length > 0) {
+                participant.conclusion = studentConclusionInput.value.trim();
+                saveParticipants(participant);
+            }
+
+            currentParticipantId = null;
+            studentConclusionInput.value = '';
+            conclusionSavedBadge.classList.add('hidden');
+            updateConclusionCharCount();
+
+            studentNameInput.value = '';
+            handleNameInput();
+
+            quizComplete.classList.add('hidden');
+            quizHeader.classList.add('hidden');
+            quizBody.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            studentNameInput.focus();
+        }
+
+        // Keyboard shortcuts during survey (1-9 to choose, Enter to continue)
+        document.addEventListener('keydown', (e) => {
+            if (quizBody.classList.contains('hidden')) return;
+            const totalOpts = activeSessionQuestions[currentQuestionIndex].options.length;
+            const numIdx = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].indexOf(e.key);
+            if (numIdx !== -1 && numIdx < totalOpts) {
+                selectOption(numIdx);
+            } else if (e.key === 'Enter' && selectedOptionIndex !== null) {
+                e.preventDefault();
+                submitCurrentChoice();
+            }
+        });
+
+        // Initialize app on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSettings();
+            loadQuestions();
+            loadParticipants();
+            if (window.cloudSync && window.cloudSync.enabled && typeof window.onCloudSyncReady === 'function') {
+                window.onCloudSyncReady();
+            }
+            renderChoiceInputs(['', '', '', '']);
+            handleNameInput();
+        });
+    </script>
+</body>
+</html>

@@ -548,6 +548,10 @@
                             </button>
                         </div>
                         <div class="flex items-center gap-3">
+                            <button type="button" id="export-choices-excel-btn" onclick="exportStudentChoicesExcel()"
+                                class="hidden text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer">
+                                <i class="fa-solid fa-table-list mr-1"></i><span class="export-choices-excel-text">Choices Excel</span>
+                            </button>
                             <button type="button" id="export-excel-btn" onclick="exportResultsExcel()"
                                 class="hidden text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer">
                                 <i class="fa-solid fa-file-excel mr-1"></i><span class="export-excel-text">Export Excel</span>
@@ -1350,6 +1354,8 @@
                 graphCardLabel: 'Statistics Graph',
                 noGraphData: 'No survey questions or votes available to plot yet.',
                 exportExcel: 'Export Excel',
+                exportChoicesExcel: 'Choices Excel',
+                exportSingleStudentTitle: 'Download Excel of this student’s choices',
                 filterAll: 'All',
                 filterCompleted: 'Completed',
                 filterInProgress: 'In Progress',
@@ -1459,6 +1465,8 @@
                 graphCardLabel: 'Graphique statistique',
                 noGraphData: 'Aucune question ou vote disponible pour tracer le graphique.',
                 exportExcel: 'Exporter Excel',
+                exportChoicesExcel: 'Excel Choix',
+                exportSingleStudentTitle: 'Télécharger l’Excel des choix de ce participant',
                 filterAll: 'Tous',
                 filterCompleted: 'Terminés',
                 filterInProgress: 'En cours',
@@ -1568,6 +1576,8 @@
                 graphCardLabel: 'الرسم البياني الإحصائي',
                 noGraphData: 'لا توجد أسئلة أو أصوات كافية لعرض الرسم البياني حالياً.',
                 exportExcel: 'تصدير Excel',
+                exportChoicesExcel: 'إكسل الإجابات',
+                exportSingleStudentTitle: 'تنزيل ملف إكسل لإجابات هذا المشارك فقط',
                 filterAll: 'الكل',
                 filterCompleted: 'مكتمل',
                 filterInProgress: 'قيد الإجابة',
@@ -1693,6 +1703,7 @@
         const classmateCount = document.getElementById('classmate-count');
         const adminQuestionCount = document.getElementById('admin-question-count');
         const clearListBtn = document.getElementById('clear-list-btn');
+        const exportChoicesExcelBtn = document.getElementById('export-choices-excel-btn');
         const exportExcelBtn = document.getElementById('export-excel-btn');
         const exportCsvBtn = document.getElementById('export-csv-btn');
         const surveyStatsContainer = document.getElementById('survey-stats-container');
@@ -1824,6 +1835,9 @@
             document.getElementById('graph-card-label').textContent = dict.graphCardLabel;
             document.querySelectorAll('.export-excel-text').forEach(el => {
                 el.textContent = dict.exportExcel;
+            });
+            document.querySelectorAll('.export-choices-excel-text').forEach(el => {
+                el.textContent = dict.exportChoicesExcel;
             });
 
             document.getElementById('filter-btn-all').textContent = dict.filterAll;
@@ -2543,6 +2557,7 @@
 
             if (participants.length === 0) {
                 clearListBtn.classList.add('hidden');
+                exportChoicesExcelBtn.classList.add('hidden');
                 exportExcelBtn.classList.add('hidden');
                 exportCsvBtn.classList.add('hidden');
                 classmatesListContainer.innerHTML = `
@@ -2554,6 +2569,7 @@
             }
 
             clearListBtn.classList.remove('hidden');
+            exportChoicesExcelBtn.classList.remove('hidden');
             exportExcelBtn.classList.remove('hidden');
             exportCsvBtn.classList.remove('hidden');
 
@@ -2600,7 +2616,11 @@
                             <div class="flex items-center gap-2 shrink-0">
                                 ${timeTag}
                                 ${statusBadge}
-                                <button type="button" onclick="removeParticipant('${p.id}')" title="Remove respondent"
+                                <button type="button" onclick="exportStudentChoicesExcel('${p.id}')" title="${escapeHtml(dict.exportSingleStudentTitle)}"
+                                    class="text-sky-600 hover:text-sky-800 p-1 rounded-lg hover:bg-sky-50 transition-colors cursor-pointer">
+                                    <i class="fa-solid fa-file-excel text-xs"></i>
+                                </button>
+                                <button type="button" onclick="removeParticipant('${p.id}')" title="${escapeHtml(dict.removeRespondentTitle)}"
                                     class="text-slate-300 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer">
                                     <i class="fa-solid fa-xmark text-xs"></i>
                                 </button>
@@ -2610,6 +2630,188 @@
                     </div>
                 `;
             }).join('');
+        }
+
+        // Export a dedicated Excel (.xls) file containing ONLY individual student choices
+        // Pass a participantId for one specific student, or omit to export all students' choices
+        function exportStudentChoicesExcel(participantId = null) {
+            const targetList = participantId
+                ? participants.filter(p => p.id === participantId)
+                : [...participants];
+
+            if (targetList.length === 0 || questions.length === 0) return;
+
+            const localizedQuestions = questions.map((q, idx) => ({
+                index: idx + 1,
+                raw: q,
+                loc: getLocalizedQuestion(q)
+            }));
+
+            let excelBodyHtml = '';
+            let fileNameSlug = 'student-choices';
+
+            if (participantId && targetList.length === 1) {
+                const student = targetList[0];
+                const answeredCount = Object.keys(student.responses || {}).length;
+                const statusText = student.completed ? 'Completed' : 'In progress';
+                const conclusionText = appSettings.privacyMode
+                    ? 'Hidden (Privacy Mode)'
+                    : (student.conclusion && student.conclusion.trim() ? student.conclusion.trim() : '—');
+
+                const singleQuestionRowsHtml = localizedQuestions.map((item, idx) => {
+                    const rowBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+                    let chosenCell = '<span style="color:#94a3b8;">Not answered</span>';
+                    let choiceNumCell = '—';
+
+                    if (appSettings.privacyMode) {
+                        chosenCell = '<span style="color:#64748b;font-style:italic;">Hidden (Privacy Mode)</span>';
+                    } else {
+                        const chosenIdx = student.responses ? student.responses[item.raw.id] : undefined;
+                        if (typeof chosenIdx === 'number' && chosenIdx >= 0 && chosenIdx < item.loc.options.length) {
+                            choiceNumCell = `${chosenIdx + 1}`;
+                            chosenCell = escapeHtml(item.loc.options[chosenIdx]);
+                        }
+                    }
+
+                    return `
+                        <tr style="background-color:${rowBg};">
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${item.index}</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:600;vertical-align:top;">${escapeHtml(item.loc.question)}</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${choiceNumCell}</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;">${chosenCell}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                excelBodyHtml = `
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:14px;">
+                        <tr>
+                            <td colspan="4" style="font-size:17px;font-weight:bold;padding:10px 8px;color:#1e1b4b;">
+                                ${escapeHtml(student.name)} — Individual Survey Choices
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="padding:6px 10px;border:1px solid #cbd5e1;background:#eef2ff;"><b>Student:</b> ${escapeHtml(student.name)}</td>
+                            <td style="padding:6px 10px;border:1px solid #cbd5e1;background:#eef2ff;"><b>Status:</b> ${statusText} (${answeredCount}/${questions.length})</td>
+                            <td style="padding:6px 10px;border:1px solid #cbd5e1;background:#eef2ff;"><b>Time:</b> ${student.durationSec || 0}s</td>
+                        </tr>
+                    </table>
+
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:14px;">
+                        <thead>
+                            <tr style="background-color:#0369a1;color:#ffffff;">
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:center;width:45px;">#</th>
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:left;">Survey Question</th>
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:center;width:85px;">Choice #</th>
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:left;">Selected Answer</th>
+                            </tr>
+                        </thead>
+                        <tbody>${singleQuestionRowsHtml}</tbody>
+                    </table>
+
+                    <table style="border-collapse:collapse;width:100%;">
+                        <tr>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;background:#f1f5f9;font-weight:bold;width:140px;vertical-align:top;">Personal Opinion / Conclusion</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;">${escapeHtml(conclusionText)}</td>
+                        </tr>
+                    </table>
+                `;
+
+                const safeName = student.name.toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, '-').replace(/^-|-$/g, '');
+                fileNameSlug = `${safeName || 'student'}-choices`;
+            } else {
+                const totalCols = 5 + localizedQuestions.length;
+                const questionHeadersHtml = localizedQuestions.map(item => `
+                    <th style="padding:9px 10px;border:1px solid #0369a1;text-align:left;min-width:190px;">
+                        Q${item.index}. ${escapeHtml(item.loc.question)}
+                    </th>
+                `).join('');
+
+                const studentRowsHtml = targetList.map((p, idx) => {
+                    const answeredCount = Object.keys(p.responses || {}).length;
+                    const statusText = p.completed ? 'Completed' : 'In progress';
+                    const rowBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+                    const conclusionText = appSettings.privacyMode
+                        ? 'Hidden (Privacy Mode)'
+                        : (p.conclusion && p.conclusion.trim() ? p.conclusion.trim() : '—');
+
+                    const choiceCellsHtml = localizedQuestions.map(item => {
+                        if (appSettings.privacyMode) {
+                            return `<td style="padding:8px 10px;border:1px solid #cbd5e1;color:#64748b;font-style:italic;">Hidden</td>`;
+                        }
+                        const chosenIdx = p.responses ? p.responses[item.raw.id] : undefined;
+                        if (typeof chosenIdx === 'number' && chosenIdx >= 0 && chosenIdx < item.loc.options.length) {
+                            const label = `${chosenIdx + 1}. ${item.loc.options[chosenIdx]}`;
+                            return `<td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;">${escapeHtml(label)}</td>`;
+                        }
+                        return `<td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;color:#94a3b8;">—</td>`;
+                    }).join('');
+
+                    return `
+                        <tr style="background-color:${rowBg};">
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${idx + 1}</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:600;vertical-align:top;">${escapeHtml(p.name)}</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${statusText} (${answeredCount}/${questions.length})</td>
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;vertical-align:top;">${p.durationSec || 0}s</td>
+                            ${choiceCellsHtml}
+                            <td style="padding:8px 10px;border:1px solid #cbd5e1;vertical-align:top;">${escapeHtml(conclusionText)}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                excelBodyHtml = `
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:12px;">
+                        <tr>
+                            <td colspan="${totalCols}" style="font-size:17px;font-weight:bold;padding:10px 8px;color:#1e1b4b;">
+                                ${escapeHtml(appSettings.quizTitle || 'Class Presentation Survey')} — Individual Student Choices
+                            </td>
+                        </tr>
+                    </table>
+
+                    <table style="border-collapse:collapse;width:100%;">
+                        <thead>
+                            <tr style="background-color:#0369a1;color:#ffffff;">
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:center;">#</th>
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:left;">Student Name</th>
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:center;">Status</th>
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:center;">Time</th>
+                                ${questionHeadersHtml}
+                                <th style="padding:9px 10px;border:1px solid #0369a1;text-align:left;min-width:240px;">Conclusion</th>
+                            </tr>
+                        </thead>
+                        <tbody>${studentRowsHtml}</tbody>
+                    </table>
+                `;
+
+                const safeTitle = (appSettings.quizTitle || 'class-survey')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/^-|-$/g, '');
+                fileNameSlug = `${safeTitle || 'class-survey'}-student-choices`;
+            }
+
+            const excelHtml = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                      xmlns:x="urn:schemas-microsoft-com:office:excel"
+                      xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="UTF-8">
+                </head>
+                <body style="font-family:Calibri,Arial,sans-serif;color:#0f172a;">
+                    ${excelBodyHtml}
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${fileNameSlug}.xls`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
         }
 
         function removeParticipant(id) {

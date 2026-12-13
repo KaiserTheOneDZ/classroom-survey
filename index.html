@@ -2028,20 +2028,25 @@
 
         // Load questions from localStorage or fall back to the 15 survey questions
         function loadQuestions() {
+            const fallbackQuestions = getDefaultQuestionsForLang();
             try {
                 const raw = localStorage.getItem(QUESTIONS_STORAGE_KEY);
                 const parsed = raw ? JSON.parse(raw) : null;
                 if (Array.isArray(parsed) && parsed.length > 0) {
-                    questions = parsed.map((q, idx) => ({
-                        id: q.id || `survey-q-${idx}-${Date.now()}`,
-                        question: q.question,
-                        options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['Choice 1', 'Choice 2']
-                    }));
+                    const sanitized = parsed
+                        .filter(q => q && typeof q.question === 'string' && q.question.trim().length > 0 && Array.isArray(q.options) && q.options.length >= 2)
+                        .map((q, idx) => ({
+                            id: q.id || `survey-q-${idx}-${Date.now()}`,
+                            question: q.question.trim(),
+                            options: q.options.map(o => String(o ?? '').trim()).filter(Boolean)
+                        }))
+                        .filter(q => q.options.length >= 2);
+                    questions = sanitized.length > 0 ? sanitized : fallbackQuestions;
                 } else {
-                    questions = getDefaultQuestionsForLang();
+                    questions = fallbackQuestions;
                 }
             } catch (err) {
-                questions = getDefaultQuestionsForLang();
+                questions = fallbackQuestions;
             }
             saveQuestions(false);
             updateQuestionCountDisplays();
@@ -2061,15 +2066,29 @@
 
         function mergeRemoteQuestions(remoteList) {
             if (!Array.isArray(remoteList)) return;
-            if (remoteList.length === 0) {
-                if (questions.length > 0 && window.cloudSync && window.cloudSync.enabled) {
+            const validRemote = remoteList.filter(
+                q => q && typeof q.question === 'string' && q.question.trim().length > 0 && Array.isArray(q.options) && q.options.length >= 2
+            );
+
+            if (validRemote.length === 0) {
+                if (questions.length === 0) {
+                    questions = getDefaultQuestionsForLang();
+                }
+                try {
+                    localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
+                } catch (err) {
+                    // Ignore storage errors
+                }
+                updateQuestionCountDisplays();
+                handleNameInput();
+                if (window.cloudSync && window.cloudSync.enabled) {
                     window.cloudSync.syncQuestionsList(questions, []).catch(() => {});
                 }
                 return;
             }
 
             const orderMap = new Map(RECRUITMENT_AI_QUESTIONS.map((q, idx) => [q.id, idx]));
-            const sortedRemote = [...remoteList].sort((a, b) => {
+            const sortedRemote = [...validRemote].sort((a, b) => {
                 const aDefault = orderMap.has(a.id);
                 const bDefault = orderMap.has(b.id);
                 if (aDefault && bDefault) return orderMap.get(a.id) - orderMap.get(b.id);
@@ -2080,9 +2099,13 @@
 
             questions = sortedRemote.map((q, idx) => ({
                 id: q.id || `survey-q-${idx}-${Date.now()}`,
-                question: q.question,
-                options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['Choice 1', 'Choice 2']
-            }));
+                question: q.question.trim(),
+                options: q.options.map(o => String(o ?? '').trim()).filter(Boolean)
+            })).filter(q => q.options.length >= 2);
+
+            if (questions.length === 0) {
+                questions = getDefaultQuestionsForLang();
+            }
 
             try {
                 localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
@@ -3262,6 +3285,10 @@
             loadSettings();
             loadQuestions();
             loadParticipants();
+            if (!Array.isArray(questions) || questions.length === 0) {
+                questions = getDefaultQuestionsForLang();
+                saveQuestions(false);
+            }
             if (window.cloudSync && window.cloudSync.enabled && typeof window.onCloudSyncReady === 'function') {
                 window.onCloudSyncReady();
             }
